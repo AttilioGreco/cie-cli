@@ -1,0 +1,404 @@
+{
+  "title": "Firma con CIE",
+  "subtitle": "Dal documento aperto al PDF firmato con la Carta d’Identità Elettronica.",
+  "note": "Applicazione desktop · finestra principale, barra laterale e pannelli modali",
+  "source": "spike/egui @ c94902a · crates/cie-gui/src/{view,state.rs,settings.rs,theme.rs,job.rs,main.rs}, crates/cie-firma/src/template.rs, locales/app.yml (it).",
+  "font": "Titillium Web",
+  "palette": {
+    "bg": "#F2F7FC",
+    "panel": "#FFFFFF",
+    "line": "#C5D2DE",
+    "ink": "#17324D",
+    "muted": "#35506B",
+    "accents": {
+      "firma": "#0066CC",
+      "modelli": "#008758",
+      "impostazioni": "#A66300",
+      "errore": "#D9364F",
+      "info": "#17324D"
+    }
+  },
+  "legend": [
+    {
+      "label": "Firma",
+      "color": "firma"
+    },
+    {
+      "label": "Template",
+      "color": "modelli"
+    },
+    {
+      "label": "Preferenze",
+      "color": "impostazioni"
+    },
+    {
+      "label": "Errore",
+      "color": "errore"
+    }
+  ],
+  "actors": [
+    {
+      "name": "Firmatario",
+      "desc": "Sceglie il documento, prepara il riquadro e autorizza la firma con la propria CIE.",
+      "color": "firma",
+      "tag": "Persona"
+    }
+  ],
+  "journey": {
+    "title": "Firma di un PDF",
+    "stages": [
+      {
+        "title": "Apri documento…",
+        "desc": "Trascina un PDF o aprilo da File.",
+        "state": "PDF aperto",
+        "color": "firma"
+      },
+      {
+        "title": "Posiziona il riquadro",
+        "desc": "Scegli la pagina, trascina il timbro e regola gli angoli.",
+        "state": "Anteprima PAdES",
+        "color": "firma"
+      },
+      {
+        "title": "Scegli il template",
+        "desc": "Il riquadro mostra subito il contenuto del modello.",
+        "state": "Template attivo",
+        "color": "modelli"
+      },
+      {
+        "title": "Firma",
+        "desc": "Premi Firma con il PDF aperto e la carta sul lettore.",
+        "state": "Verifica del portachiavi",
+        "color": "firma"
+      },
+      {
+        "title": "Autorizza la firma",
+        "desc": "Con PIN memorizzato il lavoro parte subito. Altrimenti si apre il pannello PIN.",
+        "state": "Origine del PIN",
+        "color": "firma"
+      },
+      {
+        "title": "Firma con la carta",
+        "desc": "Il lettore apre il canale, verifica il PIN e legge il certificato.",
+        "state": "Firma in corso",
+        "color": "firma"
+      },
+      {
+        "title": "Documento firmato",
+        "desc": "Il sistema scrive il PDF nel percorso scelto.",
+        "state": "File scritto",
+        "color": "modelli"
+      },
+      {
+        "title": "Apri il documento",
+        "desc": "Apri il PDF o la cartella, oppure chiudi il pannello.",
+        "state": "Esito consultato",
+        "color": "modelli"
+      }
+    ],
+    "branches": [
+      {
+        "from": 4,
+        "color": "firma",
+        "tag": "PIN assente",
+        "cards": [
+          {
+            "title": "PIN della carta",
+            "desc": "Otto cifre e memoria facoltativa nel portachiavi. Annulla torna al documento."
+          }
+        ]
+      },
+      {
+        "from": 5,
+        "color": "errore",
+        "tag": "Errore",
+        "cards": [
+          {
+            "title": "Firma non riuscita",
+            "desc": "Chiudi torna al documento. Riprova riavvia la firma."
+          }
+        ]
+      }
+    ]
+  },
+  "lanes": [
+    {
+      "name": "Firma di un PDF",
+      "sub": "File · Anteprima · Firma",
+      "color": "firma",
+      "steps": [
+        {
+          "title": "Apri il PDF",
+          "desc": "Scegli il file o trascinalo nella finestra.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Riquadro e template",
+          "desc": "Posiziona il riquadro e scegli il template dalla barra laterale.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Firma",
+          "desc": "Controlla la destinazione e premi Firma.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "PIN della carta",
+          "desc": "Se il portachiavi non ha il PIN, inserisci le otto cifre.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Carta e lettore",
+          "desc": "Connessione, canale sicuro, PIN, certificato e firma.",
+          "who": "Sistema",
+          "system": true
+        },
+        {
+          "title": "Esito",
+          "desc": "File scritto oppure messaggio di errore.",
+          "who": "Sistema",
+          "system": true
+        },
+        {
+          "title": "Apri o riprova",
+          "desc": "Apri il documento o la cartella. In caso di errore scegli Riprova.",
+          "who": "Firmatario",
+          "system": false
+        }
+      ]
+    },
+    {
+      "name": "Template di firma",
+      "sub": "Impostazioni · Ctrl+T",
+      "color": "modelli",
+      "steps": [
+        {
+          "title": "Apri l’editor",
+          "desc": "Anche da Modifica i template… nel riquadro della firma.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Scegli il modello",
+          "desc": "Rinomina, crea, duplica o elimina se esiste un altro template.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Prepara il riquadro",
+          "desc": "Regola millimetri, sfondo bianco e bordo.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Componi",
+          "desc": "Aggiungi pezzi, spostali e regola dimensione, allineamento e testo.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Immagine",
+          "desc": "Scegli una firma autografa oppure rimuovila.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Memorizzazione",
+          "desc": "Le modifiche al template vengono conservate.",
+          "who": "Sistema",
+          "system": true
+        },
+        {
+          "title": "Chiudi",
+          "desc": "Torna al documento con il modello attivo.",
+          "who": "Firmatario",
+          "system": false
+        }
+      ]
+    },
+    {
+      "name": "Tema",
+      "sub": "Impostazioni · Tema",
+      "color": "impostazioni",
+      "steps": [
+        {
+          "title": "Apri Impostazioni",
+          "desc": "Nel menu principale scegli Tema.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Scegli il tema",
+          "desc": "Segui il sistema, Chiaro oppure Scuro.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Applica e salva",
+          "desc": "La finestra cambia aspetto e conserva la preferenza.",
+          "who": "Sistema",
+          "system": true
+        }
+      ]
+    },
+    {
+      "name": "Certificazione",
+      "sub": "Barra laterale · PDF con PAdES",
+      "color": "impostazioni",
+      "steps": [
+        {
+          "title": "Trova Certificazione",
+          "desc": "Scorri la barra laterale. Il punto interrogativo spiega la scelta.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Scegli i permessi",
+          "desc": "Nessuna certificazione oppure uno dei tre livelli di restrizione.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Firma il PDF",
+          "desc": "La certificazione vale solo per la prima firma del documento.",
+          "who": "Firmatario",
+          "system": false
+        }
+      ]
+    },
+    {
+      "name": "Informazioni",
+      "sub": "Barra dei menu",
+      "color": "info",
+      "steps": [
+        {
+          "title": "Informazioni",
+          "desc": "Premi il pulsante nella barra superiore.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Leggi i dettagli",
+          "desc": "Versione, build, autori, licenza, sorgenti, avvertenza e crediti.",
+          "who": "Firmatario",
+          "system": false
+        },
+        {
+          "title": "Chiudi",
+          "desc": "Torna alla finestra principale.",
+          "who": "Firmatario",
+          "system": false
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "Aprire",
+      "desc": "Documento, risultato o cartella.",
+      "color": "firma"
+    },
+    {
+      "name": "Scegliere",
+      "desc": "Tipo di firma, template, tema o destinazione.",
+      "color": "impostazioni"
+    },
+    {
+      "name": "Posizionare",
+      "desc": "Riquadro sulla pagina e pezzi nel template.",
+      "color": "modelli"
+    },
+    {
+      "name": "Autorizzare",
+      "desc": "PIN digitato o letto dal portachiavi.",
+      "color": "firma"
+    }
+  ],
+  "states": [
+    {
+      "name": "Con PIN digitato",
+      "color": "firma",
+      "values": [
+        "Idle",
+        "Pin",
+        "Running",
+        "Done",
+        "Idle"
+      ]
+    },
+    {
+      "name": "Con portachiavi",
+      "color": "firma",
+      "values": [
+        "Idle",
+        "Running",
+        "Done",
+        "Idle"
+      ]
+    },
+    {
+      "name": "Firma non riuscita",
+      "color": "errore",
+      "values": [
+        "Running",
+        "Failed",
+        "Idle"
+      ]
+    },
+    {
+      "name": "Editor e informazioni",
+      "color": "modelli",
+      "values": [
+        "None",
+        "Templates / About",
+        "None"
+      ]
+    }
+  ],
+  "features": [
+    {
+      "name": "Apertura del file",
+      "desc": "Scelta del documento o trascinamento.",
+      "color": "firma"
+    },
+    {
+      "name": "Tipo di firma",
+      "desc": "PAdES, CAdES (.p7m) o firma separata (.sig).",
+      "color": "firma"
+    },
+    {
+      "name": "Anteprima PDF",
+      "desc": "Pagina, zoom, riquadro e aggancio.",
+      "color": "firma"
+    },
+    {
+      "name": "Template",
+      "desc": "Testo, dati del titolare e immagine.",
+      "color": "modelli"
+    },
+    {
+      "name": "Certificazione",
+      "desc": "Permessi sulle modifiche successive.",
+      "color": "impostazioni"
+    },
+    {
+      "name": "Carta e portachiavi",
+      "desc": "Rilettura della CIE e memorizzazione facoltativa del PIN.",
+      "color": "firma"
+    },
+    {
+      "name": "Destinazione",
+      "desc": "Percorso proposto o scelto dal menu File.",
+      "color": "firma"
+    },
+    {
+      "name": "Informazioni",
+      "desc": "Versione, sorgenti e crediti.",
+      "color": "info"
+    }
+  ]
+}
