@@ -22,6 +22,20 @@ pub fn show(state: &mut State, ui: &mut Ui) {
                     stamp(state, ui);
                     certification(state, ui);
                 }
+                if let Some(stored) = &state.card.stored {
+                    let who = stored
+                        .holder()
+                        .unwrap_or_else(|| t!("keyring.stored").into_owned());
+                    section(ui, t!("keyring.stored"), |ui| {
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.label(RichText::new(who).size(13.0));
+                        if theme::quiet(ui, RichText::new(t!("keyring.forget")).size(13.0), true)
+                            .clicked()
+                        {
+                            state.forget();
+                        }
+                    });
+                }
                 if let Some(notice) = &state.notice {
                     ui.label(RichText::new(notice).size(12.0).weak());
                 }

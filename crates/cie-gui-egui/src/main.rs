@@ -21,11 +21,12 @@ mod state;
 mod theme;
 
 use cie_lib::Presence;
-use eframe::egui::{self, Align, Key, Layout, Modifiers, RichText, Ui};
+use eframe::egui::containers::menu::{MenuBar, MenuButton};
+use eframe::egui::{self, Align, Button, Key, KeyboardShortcut, Layout, Modifiers, RichText, Ui};
 use rust_i18n::t;
 
 use state::{Phase, State};
-use theme::icon;
+use theme::{Mode, icon};
 
 rust_i18n::i18n!("../../locales", fallback = "it");
 
@@ -96,14 +97,31 @@ impl eframe::App for State {
             .frame(theme::desk(ui))
             .show(ui, |ui| board::desk(self, ui));
         sign::panel(self, ui);
+        about_panel(self, ui);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // A stamp resize normally saves on release, which might never arrive.
+        self.save_settings();
     }
 }
 
 impl State {
-    /// Shortcuts and dropped files. Keys only count when no widget has the
-    /// keyboard: a field with the cursor in it keeps its own arrows.
+    /// Shortcuts and dropped files. A field with the cursor in it keeps its
+    /// own arrows.
     fn input(&mut self, ctx: &egui::Context) {
+        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        if pressed(Modifiers::COMMAND, Key::Q) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
         // The modal covers widget input, but these shortcuts and drops read raw events.
+        if self.about_open {
+            if pressed(Modifiers::NONE, Key::Escape) {
+                self.about_open = false;
+            }
+            return;
+        }
         if !matches!(self.phase, Phase::Idle) {
             return;
         }
@@ -120,7 +138,6 @@ impl State {
             return;
         }
 
-        let pressed = |modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
         if pressed(Modifiers::NONE, Key::ArrowLeft) || pressed(Modifiers::NONE, Key::PageUp) {
             self.turn(false);
         }
@@ -146,18 +163,126 @@ impl State {
 }
 
 /// The menus on the left, and on the right who the card says you are.
-///
-/// ponytail: the titles open nothing yet; the menus arrive in phase 3.
 fn app_bar(state: &mut State, ui: &mut Ui) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 20.0;
-        for title in [t!("menu.file"), t!("menu.settings"), t!("menu.about")] {
-            theme::plain(ui, RichText::new(title).size(14.0));
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            card_badge(state, ui)
-        });
+        MenuBar::new()
+            .style(|style: &mut egui::Style| {
+                egui::containers::menu::menu_style(style);
+                style.spacing.button_padding = egui::vec2(10.0, 7.0);
+            })
+            .ui(ui, |ui| {
+                let ctx = ui.ctx().clone();
+                let title = |label| {
+                    MenuButton::from_button(
+                        Button::new(RichText::new(label).size(14.0)).frame_when_inactive(false),
+                    )
+                };
+                let entry = |label, key| {
+                    Button::new(label).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, key)),
+                    )
+                };
+
+                title(t!("menu.file")).ui(ui, |ui| {
+                    ui.set_min_width(220.0);
+                    if ui.add(entry(t!("menu.open_document"), Key::O)).clicked() {
+                        ui.close();
+                        state.choose_document();
+                    }
+                    if state.path.is_some() && ui.add(entry(t!("menu.save_as"), Key::S)).clicked() {
+                        ui.close();
+                        state.choose_output();
+                    }
+                    if ui.add(entry(t!("menu.quit"), Key::Q)).clicked() {
+                        ui.close();
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+                title(t!("menu.settings")).ui(ui, |ui| {
+                    // ponytail: Modelli arrives with the template editor in phase 4.
+                    ui.menu_button(t!("theme.title"), |ui| {
+                        ui.set_min_width(160.0);
+                        for (mode, label) in [
+                            (Mode::System, t!("theme.system")),
+                            (Mode::Light, t!("theme.light")),
+                            (Mode::Dark, t!("theme.dark")),
+                        ] {
+                            let mut button = Button::new(label);
+                            if state.mode == mode {
+                                button = button.right_text("✓");
+                            }
+                            if ui.add(button).clicked() {
+                                ui.close();
+                                state.set_theme(mode);
+                            }
+                        }
+                    });
+                });
+                if theme::plain(ui, RichText::new(t!("menu.about")).size(14.0)).clicked() {
+                    state.about_open = true;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    card_badge(state, ui)
+                });
+            });
     });
+}
+
+fn about_panel(state: &mut State, ui: &Ui) {
+    if !state.about_open {
+        return;
+    }
+
+    let git_authors = env!("CIE_GIT_AUTHORS");
+    let (authors, separator) = if git_authors.is_empty() {
+        (env!("CARGO_PKG_AUTHORS"), ':')
+    } else {
+        (git_authors, ';')
+    };
+    let frame = theme::card(ui).inner_margin(egui::Margin::same(24));
+    egui::Modal::new(egui::Id::unique("about"))
+        .frame(frame)
+        .show(ui.ctx(), |ui| {
+            ui.set_width(480.0 - frame.total_margin().sum().x);
+            ui.spacing_mut().item_spacing.y = 14.0;
+            ui.label(RichText::new(t!("app.title")).font(theme::strong(19.0)));
+            ui.label(RichText::new(t!("about.tagline")).size(13.0).weak());
+            egui::Grid::new("about_details")
+                .spacing([8.0, 4.0])
+                .min_col_width(110.0)
+                .show(ui, |ui| {
+                    let authors = authors
+                        .split(separator)
+                        .filter(|name| !name.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    for (label, value) in [
+                        (t!("about.version"), env!("CARGO_PKG_VERSION").into()),
+                        (t!("about.build"), env!("CIE_GIT_DESCRIBE").into()),
+                        (t!("about.authors"), authors.into()),
+                        (t!("about.licence"), t!("about.mit")),
+                        (t!("about.source"), env!("CARGO_PKG_REPOSITORY").into()),
+                    ] {
+                        if !value.is_empty() {
+                            ui.label(RichText::new(label).size(12.0).weak());
+                            ui.label(RichText::new(value).size(13.0));
+                            ui.end_row();
+                        }
+                    }
+                });
+            ui.label(
+                RichText::new(t!("sign.eku_warning"))
+                    .size(12.0)
+                    .color(theme::palette(ui).danger),
+            );
+            ui.label(RichText::new(t!("about.credits_egui")).size(11.0).weak());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::primary(ui, RichText::new(t!("sign.close")), true).clicked() {
+                    state.about_open = false;
+                }
+            });
+        });
 }
 
 /// The whole badge is a button: a reader plugged in after the window opened
@@ -235,4 +360,47 @@ fn sign_button(state: &mut State, ui: &mut Ui) {
         Presence::NoReader => t!("sign.needs_reader"),
         _ => t!("sign.needs_card"),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_closes_about_but_keeps_signing_open() {
+        let ctx = egui::Context::default();
+        let mut state = State::new(&ctx);
+        theme::install(&ctx, state.mode);
+        let escape = || egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        state.about_open = true;
+
+        ctx.run_ui(escape(), |ui| {
+            state.input(ui.ctx());
+            about_panel(&mut state, ui);
+        })
+        .textures_delta
+        .clear();
+
+        assert!(!state.about_open);
+        assert!(matches!(state.phase, Phase::Idle));
+
+        state.phase = Phase::Running { step: 0 };
+        ctx.run_ui(escape(), |ui| {
+            state.input(ui.ctx());
+            sign::panel(&mut state, ui);
+        })
+        .textures_delta
+        .clear();
+
+        assert!(matches!(state.phase, Phase::Running { step: 0 }));
+    }
 }

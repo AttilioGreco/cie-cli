@@ -20,7 +20,7 @@ use crate::preview::{Document, move_stamp, to_pdf_rect};
 use crate::settings::{self, Settings};
 use crate::sign;
 use crate::snap::Drag;
-use crate::theme::Mode;
+use crate::theme::{self, Mode};
 
 /// Where the stamp is proposed: bottom right, the same place `cie sign-pdf`
 /// uses from the command line.
@@ -158,11 +158,13 @@ pub struct State {
     pub card: Card,
     pub notice: Option<String>,
     pub phase: Phase,
+    pub about_open: bool,
     pub mode: Mode,
 
     pub settings: Settings,
     pub signature: Option<Signature>,
     settings_path: Option<PathBuf>,
+    settings_dirty: bool,
 
     /// The box being dragged, unlatched. See `snap::Drag`.
     pub drag: Option<Drag>,
@@ -201,10 +203,12 @@ impl State {
             card: Card::default(),
             notice: None,
             phase: Phase::Idle,
+            about_open: false,
             mode: settings.theme,
             settings,
             signature: None,
             settings_path,
+            settings_dirty: false,
             drag: None,
             guides: (Vec::new(), Vec::new()),
             ctx: ctx.clone(),
@@ -428,7 +432,10 @@ impl State {
         self.page = page;
         self.stamp = stamp;
         if let Some(size) = self.stamp_size_pt() {
-            self.settings.active_mut().set_size_pt(size);
+            let template = self.settings.active_mut();
+            let previous = template.size_pt();
+            template.set_size_pt(size);
+            self.settings_dirty |= template.size_pt() != previous;
         }
     }
 
@@ -460,12 +467,22 @@ impl State {
         self.settings.active = index.min(self.settings.templates.len() - 1);
         self.load_signature();
         self.fit_stamp();
+        self.settings_dirty = true;
         self.save_settings();
     }
 
     pub fn set_snapping(&mut self, on: bool) {
         self.settings.snapping = on;
+        self.settings_dirty = true;
         self.save_settings();
+    }
+
+    pub fn set_theme(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.settings.theme = mode;
+        self.settings_dirty = true;
+        self.save_settings();
+        theme::install(&self.ctx, mode);
     }
 
     fn refresh_output(&mut self) {
@@ -538,11 +555,17 @@ impl State {
 
     /// A settings file that cannot be written must not stop anything.
     pub fn save_settings(&mut self) {
+        if !self.settings_dirty {
+            return;
+        }
         let Some(path) = &self.settings_path else {
             return;
         };
-        if let Err(e) = self.settings.save(path) {
-            self.notice = Some(t!("settings.not_saved", error = format!("{e:#}")).to_string());
+        match self.settings.save(path) {
+            Ok(()) => self.settings_dirty = false,
+            Err(e) => {
+                self.notice = Some(t!("settings.not_saved", error = format!("{e:#}")).to_string());
+            }
         }
     }
 
@@ -569,6 +592,14 @@ impl State {
             Err(e) => {
                 self.notice = Some(t!("keyring.not_saved", error = format!("{e:#}")).to_string());
             }
+        }
+    }
+
+    pub fn forget(&mut self) {
+        let Some(id) = &self.card.id else { return };
+        if keyring::forget(id).is_ok() {
+            self.card.stored = None;
+            self.notice = Some(t!("keyring.forgotten").to_string());
         }
     }
 
@@ -748,6 +779,40 @@ mod tests {
         state.open(path);
         assert!(state.document.is_some(), "{:?}", state.open_error);
         (state, dir)
+    }
+
+    #[test]
+    fn the_look_is_written_down_and_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gui.json");
+        let ctx = egui::Context::default();
+        let mut state = State::new(&ctx);
+        state.settings_path = Some(path.clone());
+
+        state.set_theme(Mode::Dark);
+
+        assert_eq!(state.mode, Mode::Dark);
+        assert_eq!(state.settings.theme, Mode::Dark);
+        assert_eq!(Settings::load(&path).theme, Mode::Dark);
+        assert_eq!(ctx.theme(), egui::Theme::Dark);
+    }
+
+    #[test]
+    fn quitting_saves_a_stamp_resize_in_progress() {
+        let (mut state, dir) = with_a_pdf();
+        let path = dir.path().join("gui.json");
+        state.settings_path = Some(path.clone());
+        state.settings = Settings::default();
+        let before = state.settings.active().size_pt();
+
+        state.stamp_changed([0.0, 0.0, 0.5, 0.5]);
+        let resized = state.settings.active().size_pt();
+        assert_ne!(resized, before);
+        assert!(!path.exists());
+
+        eframe::App::on_exit(&mut state, None);
+
+        assert_eq!(Settings::load(&path).active().size_pt(), resized);
     }
 
     #[test]

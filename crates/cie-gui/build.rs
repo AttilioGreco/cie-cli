@@ -43,8 +43,6 @@ fn authors(workspace: &Path) -> Vec<String> {
 /// in `cie-lib` would leave the `-dirty` stale. So: the refs and the index for
 /// new commits and tags, and the sources themselves for the working tree.
 fn watch(workspace: &Path) {
-    println!("cargo:rerun-if-changed=build.rs");
-
     if let Some(git_dir) = git(workspace, &["rev-parse", "--absolute-git-dir"]) {
         let git_dir = PathBuf::from(git_dir.trim());
         for name in ["HEAD", "index", "refs", "packed-refs"] {

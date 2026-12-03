@@ -5,6 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+build = "../cie-gui/build.rs"
 
 [dependencies]
 anyhow.workspace = true
