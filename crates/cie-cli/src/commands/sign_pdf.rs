@@ -7,8 +7,8 @@
 //! Il riquadro visibile sta in basso a destra. Per sceglierne uno a mano c'e'
 //! `cie-gui`, che mostra la pagina e lo fa trascinare.
 
-use anyhow::{Context, Result};
-use cie_firma::{sign_pdf, PadesOptions};
+use anyhow::{ensure, Context, Result};
+use cie_firma::{page_count, sign_pdf, PadesOptions};
 use cie_lib::PcscContext;
 
 /// Firma un PDF con la chiave della carta e lo riscrive con la firma dentro.
@@ -17,6 +17,7 @@ pub fn execute(
     pin: Option<String>,
     uscita: Option<String>,
     pagina: u32,
+    every_page: bool,
     motivo: Option<String>,
     certifica: Option<u8>,
 ) -> Result<()> {
@@ -25,6 +26,13 @@ pub fn execute(
     if !pdf.starts_with(b"%PDF-") {
         anyhow::bail!("{} non e' un PDF", percorso);
     }
+
+    let total_pages = page_count(&pdf).context("conteggio delle pagine del PDF")?;
+    ensure!(
+        pagina < total_pages,
+        "Pagina {} non valida (pagine nel PDF: {total_pages})",
+        pagina + 1
+    );
 
     println!("\n╔══════════════════════════════════════╗");
     println!("║        FIRMA PAdES CON CIE           ║");
@@ -35,14 +43,23 @@ pub fn execute(
     let firmatario = super::open_card(&ctx, pin)?;
 
     println!("\n═══ Firma ═══");
-    let opzioni = PadesOptions {
+    let mut opzioni = PadesOptions {
         page: pagina,
         reason: motivo,
         certify: certifica,
         ..Default::default()
     };
+    if every_page {
+        opzioni.also_on = (0..total_pages)
+            .filter(|&page| page != pagina)
+            .map(|page| (page, opzioni.rect))
+            .collect();
+    }
     let firmato = sign_pdf(&pdf, &firmatario, &opzioni)?;
     println!("  PDF firmato: {} byte", firmato.len());
+    if every_page {
+        println!("  Pagine con il riquadro della firma: {total_pages}");
+    }
     if let Some(livello) = certifica {
         let cosa = match livello {
             1 => "nessuna modifica successiva",

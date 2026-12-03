@@ -84,4 +84,5 @@ dark-light = "2"
 opener = "0.8"
 
 [dev-dependencies]
+lopdf = "0.39"
 tempfile = "3"

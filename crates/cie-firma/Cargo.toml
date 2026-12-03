@@ -17,6 +17,7 @@ zeroize.workspace = true
 # PAdES e CAdES. Niente feature di rete: senza `tsp` non c'e' nessun client HTTP
 # nel percorso di firma, e questo livello continua a parlare solo con la carta.
 underskrift = { version = "0.1.4", default-features = false, features = ["visual", "blocking"] }
+lopdf = "0.39"
 tokio = { version = "1", features = ["rt"] }
 chrono = "0.4"
 

@@ -83,6 +83,7 @@ pub enum Message {
     /// The box was dragged or resized: fractions of the page, already
     /// normalised by `preview`.
     StampChanged([f32; 4]),
+    EveryPage(bool),
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -355,6 +356,7 @@ pub struct State {
     /// Fractions of the page image (`0..1`, y downwards). It only becomes a
     /// `/Rect` at signing time, when the page geometry is known.
     pub stamp: [f32; 4],
+    pub every_page: bool,
     pub reason: String,
     pub certify: Option<u8>,
     /// `1.0` fits the page to the window; above that the desk scrolls.
@@ -426,6 +428,7 @@ impl Default for State {
             kind: Kind::Pades,
             page: 0,
             stamp: DEFAULT_STAMP,
+            every_page: false,
             reason: String::new(),
             certify: None,
             zoom: 1.0,
@@ -626,6 +629,7 @@ impl State {
                 self.rasterise();
             }
             Message::ReasonChanged(r) => self.reason = r,
+            Message::EveryPage(every_page) => self.every_page = every_page,
             Message::Certify(level) => self.certify = level,
 
             Message::TemplateChosen(index) => {
@@ -955,6 +959,14 @@ impl State {
             Some(doc) if self.kind == Kind::Pades => PadesOptions {
                 page: self.page as u32,
                 rect: to_pdf_rect(self.stamp, &doc.geometry(self.page)),
+                also_on: if self.every_page {
+                    (0..doc.page_count())
+                        .filter(|&p| p != self.page)
+                        .map(|p| (p as u32, to_pdf_rect(self.stamp, &doc.geometry(p))))
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 reason: (!self.reason.trim().is_empty()).then(|| self.reason.trim().to_string()),
                 certify: self.certify,
                 // The box the user composed, and the picture in it: the two
@@ -1363,9 +1375,13 @@ mod tests {
     }
 
     fn with_a_pdf() -> (State, tempfile::TempDir) {
+        with_pdf_bytes(MINIMAL_PDF)
+    }
+
+    fn with_pdf_bytes(pdf: &[u8]) -> (State, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("documento.pdf");
-        std::fs::write(&path, MINIMAL_PDF).unwrap();
+        std::fs::write(&path, pdf).unwrap();
 
         let mut state = State::default();
         state.update(Message::DocumentChosen(Some(path)));
@@ -1381,6 +1397,36 @@ mod tests {
         assert!(state.document.is_some(), "PDF not opened: {:?}", state.open_error);
         assert_eq!(state.kind, Kind::Pades);
         assert!(state.shows_preview());
+    }
+
+    #[test]
+    fn repeating_the_stamp_uses_each_pages_geometry() {
+        let mut doc = lopdf::Document::load_mem(MINIMAL_PDF).unwrap();
+        let first = doc.get_pages()[&1];
+        let mut page = doc.get_dictionary(first).unwrap().clone();
+        let parent = page.get(b"Parent").unwrap().as_reference().unwrap();
+        let second = doc.add_object(page.clone());
+        page.set("CropBox", vec![10.into(), 20.into(), 210.into(), 420.into()]);
+        page.set("Rotate", 90);
+        let third = doc.add_object(page);
+        let pages = doc.get_dictionary_mut(parent).unwrap();
+        pages.set("Kids", vec![first.into(), second.into(), third.into()]);
+        pages.set("Count", 3);
+        let mut pdf = Vec::new();
+        doc.save_to(&mut pdf).unwrap();
+
+        let (mut state, _dir) = with_pdf_bytes(&pdf);
+        state.update(Message::PageForward);
+        state.update(Message::StampChanged([0.25, 0.25, 0.75, 0.5]));
+        assert!(state.pades_options().also_on.is_empty());
+
+        state.update(Message::EveryPage(true));
+        let options = state.pades_options();
+        assert_eq!(options.page, 1);
+        assert_eq!(
+            options.also_on,
+            vec![(0, options.rect), (2, [60.0, 120.0, 110.0, 320.0])]
+        );
     }
 
     /// Anything that is not a PDF drops PAdES, and the preview with it.

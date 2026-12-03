@@ -1038,6 +1038,7 @@ dependencies = [
  "cie-lib",
  "der 0.7.10",
  "keyring",
+ "lopdf",
  "rand 0.8.7",
  "rsa",
  "secret-service",
@@ -1062,6 +1063,7 @@ dependencies = [
  "dark-light",
  "hayro",
  "iced",
+ "lopdf",
  "opener",
  "rfd",
  "rust-i18n",
@@ -2819,7 +2821,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.58.0",
 ]
 
 [[package]]
@@ -5780,7 +5782,7 @@ dependencies = [
  "sha2 0.10.9",
  "sha3 0.10.9",
  "slh-dsa",
- "thiserror 2.0.19",
+ "thiserror 1.0.69",
  "twofish",
  "typenum",
  "x25519-dalek",
@@ -6316,7 +6318,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa 0.42.1",
+ "skrifa 0.37.0",
  "yazi",
  "zeno",
 ]
@@ -6813,7 +6815,7 @@ dependencies = [
 [[package]]
 name = "underskrift"
 version = "0.1.4"
-source = "git+https://github.com/AttilioGreco/underskrift?branch=main#2f9f63af6e4ec5c61b190fa060f6b91c83ff7f64"
+source = "git+https://github.com/AttilioGreco/underskrift?branch=main#093d6f1785c4c6d571595bdd620baa09998dc0e1"
 dependencies = [
  "base64",
  "chrono",

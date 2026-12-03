@@ -119,6 +119,9 @@ stamp:
   reason:
     it: Motivo
     en: Reason
+  every_page:
+    it: Ripeti su ogni pagina
+    en: Repeat on every page
   certify_section:
     it: Certificazione
     en: Certification

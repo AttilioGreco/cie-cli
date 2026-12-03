@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use cie_lib::titolare::DatiTitolare;
 use underskrift::{
     Border, Color, CryptoSigner, DocMdpPermissions, PdfSigner, SignatureRect, SigningOptions,
-    TextConfig, VisibleSignatureConfig,
+    TextConfig, VisibleSignatureConfig, WidgetPlacement,
 };
 
 use crate::stamp::{self, StampImage, StampLayout};
@@ -23,6 +23,9 @@ pub struct PadesOptions {
     /// `[llx, lly, urx, ury]` in PDF points (1 pt = 1/72"), origin bottom left:
     /// the same system as the annotation's `/Rect`.
     pub rect: [f32; 4],
+    /// Additional zero-based pages and rectangles (same convention as `rect`)
+    /// for the same stamp. The PDF still receives a single signature.
+    pub also_on: Vec<(u32, [f32; 4])>,
     /// Reason for signing, shown in the stamp and in the dictionary.
     pub reason: Option<String>,
     /// Certification signature (DocMDP): 1 = no changes, 2 = form filling and
@@ -75,11 +78,17 @@ impl Default for PadesOptions {
             // Bottom right on A4. This is where `cie sign-pdf` put the stamp
             // back when it was hard-coded.
             rect: [330.0, 40.0, 560.0, 110.0],
+            also_on: Vec::new(),
             reason: None,
             certify: None,
             stamp: Stamp::default(),
         }
     }
+}
+
+/// Returns the number of pages in a PDF.
+pub fn page_count(pdf: &[u8]) -> Result<u32> {
+    Ok(lopdf::Document::load_mem(pdf)?.get_pages().len().try_into()?)
 }
 
 /// Signs a PDF at PAdES B-B and returns the signed PDF.
@@ -141,6 +150,14 @@ pub fn sign_pdf(pdf: &[u8], signer: &dyn CryptoSigner, options: &PadesOptions) -
             background_color: background.then(Color::white),
             border: border.then(Border::default),
         }),
+        additional_widgets: options
+            .also_on
+            .iter()
+            .map(|&(page, [llx, lly, urx, ury])| WidgetPlacement {
+                page,
+                rect: SignatureRect::Absolute { llx, lly, urx, ury },
+            })
+            .collect(),
         ..Default::default()
     };
 
@@ -227,6 +244,34 @@ mod tests {
             text.contains("/Rect [72 144 288 216]"),
             "the /Rect does not carry the requested rectangle"
         );
+    }
+
+    #[test]
+    fn repeats_the_stamp_with_one_signature() {
+        let mut doc = lopdf::Document::load_mem(MINIMAL_PDF).unwrap();
+        let first = doc.get_pages()[&1];
+        let page = doc.get_dictionary(first).unwrap().clone();
+        let parent = page.get(b"Parent").unwrap().as_reference().unwrap();
+        let second = doc.add_object(page.clone());
+        let third = doc.add_object(page);
+        let pages = doc.get_dictionary_mut(parent).unwrap();
+        pages.set("Kids", vec![first.into(), second.into(), third.into()]);
+        pages.set("Count", 3);
+
+        let mut pdf = Vec::new();
+        doc.save_to(&mut pdf).unwrap();
+        assert_eq!(page_count(&pdf).unwrap(), 3);
+
+        let defaults = PadesOptions::default();
+        let options = PadesOptions {
+            also_on: vec![(1, defaults.rect), (2, defaults.rect)],
+            ..defaults
+        };
+        let signed = sign_pdf(&pdf, &fake_signer(), &options).unwrap();
+        let text = String::from_utf8_lossy(&signed);
+        assert_eq!(text.matches("/ByteRange").count(), 1);
+        assert_eq!(text.matches("/Widget").count(), 3);
+        assert!(String::from_utf8_lossy(&signed[pdf.len()..]).contains("/Kids"));
     }
 
     /// A picture in the options has to reach the PDF as an image XObject.

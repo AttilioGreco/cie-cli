@@ -22,7 +22,7 @@ mod template;
 
 pub use cades::sign_p7m;
 pub use detached::sign_detached;
-pub use pades::{sign_pdf, PadesOptions, Stamp};
+pub use pades::{page_count, sign_pdf, PadesOptions, Stamp};
 pub use signer::{card_id, identify, open_and_authenticate, CieSigner, Step};
 pub use stamp::{stamp_lines, StampFormat, StampImage, StampLayout};
 pub use template::{

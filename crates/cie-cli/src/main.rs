@@ -89,6 +89,10 @@ enum Commands {
         #[arg(long, default_value_t = 1, value_name = "N")]
         pagina: u32,
 
+        /// Ripete il riquadro su tutte le pagine: resta una sola firma
+        #[arg(long = "ogni-pagina")]
+        every_page: bool,
+
         /// Motivo della firma, mostrato nel riquadro
         #[arg(long)]
         motivo: Option<String>,
@@ -190,10 +194,18 @@ fn main() -> Result<()> {
         Commands::Auth { pin, dump_cert } => commands::auth::execute(pin, dump_cert),
         Commands::Sign { file, pin, output } => commands::sign::execute(file, pin, output),
         Commands::SignP7m { file, pin, output } => commands::sign_p7m::execute(file, pin, output),
-        Commands::SignPdf { file, pin, output, pagina, motivo, certifica } => {
+        Commands::SignPdf {
+            file,
+            pin,
+            output,
+            pagina,
+            every_page,
+            motivo,
+            certifica,
+        } => {
             // Le pagine si contano da 1 per chi legge, da 0 per il PDF.
             let indice = pagina.checked_sub(1).context("le pagine si contano da 1")?;
-            commands::sign_pdf::execute(file, pin, output, indice, motivo, certifica)
+            commands::sign_pdf::execute(file, pin, output, indice, every_page, motivo, certifica)
         }
         Commands::Gpg { azione } => match azione {
             GpgCommands::Certify { chiave, uid, pin, output, outdir, yes } => {
