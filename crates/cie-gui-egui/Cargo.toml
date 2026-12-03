@@ -12,13 +12,16 @@ cie-firma.workspace = true
 cie-lib.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+zeroize.workspace = true
 eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 hayro = "0.7"
 rfd = "0.17"
 rust-i18n = "4"
 dark-light = "2"
+opener = "0.8"
 # Decodes the handwritten signature for the preview; iced did this itself.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
+lopdf = "0.39"
 tempfile = "3"

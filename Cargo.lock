@@ -1132,11 +1132,14 @@ dependencies = [
  "eframe",
  "hayro",
  "image",
+ "lopdf",
+ "opener",
  "rfd",
  "rust-i18n",
  "serde",
  "serde_json",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]

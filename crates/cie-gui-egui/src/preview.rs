@@ -14,10 +14,6 @@ pub struct Document {
 }
 
 /// What it takes to map a point of the image back into PDF points.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the signing flow of phase 2 places the /Rect")
-)]
 #[derive(Debug, Clone, Copy)]
 pub struct Geometry {
     /// The effective crop box in PDF points: `[x0, y0, x1, y1]`, y upwards.
@@ -40,7 +36,6 @@ impl Document {
         self.pdf.pages().len()
     }
 
-    #[expect(dead_code, reason = "the signing flow of phase 2 places the /Rect")]
     pub fn geometry(&self, page: usize) -> Geometry {
         let p = &self.pdf.pages()[page];
         let c = p.intersected_crop_box();
@@ -159,10 +154,6 @@ pub fn resize_stamp(stamp: [f32; 4], corner: usize, to: (f32, f32)) -> [f32; 4] 
 
 /// Converts a rectangle given as fractions of the image (`0..1`, y **going
 /// down**) into the `[llx, lly, urx, ury]` in PDF points the annotation wants.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the signing flow of phase 2 places the /Rect")
-)]
 pub fn to_pdf_rect(selection: [f32; 4], g: &Geometry) -> [f32; 4] {
     let (ax, ay) = to_pdf_point(selection[0], selection[1], g);
     let (bx, by) = to_pdf_point(selection[2], selection[3], g);
@@ -173,10 +164,6 @@ pub fn to_pdf_rect(selection: [f32; 4], g: &Geometry) -> [f32; 4] {
 }
 
 /// A single point: undo the rotation, then step out of the crop box.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the signing flow of phase 2 places the /Rect")
-)]
 fn to_pdf_point(fx: f32, fy: f32, g: &Geometry) -> (f32, f32) {
     // (u, v) are fractions on the *unrotated* page, v still measured downwards.
     let (u, v) = match g.rotation {

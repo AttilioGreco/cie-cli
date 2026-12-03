@@ -46,6 +46,7 @@ pub struct Palette {
     pub strong: Color32,
     /// What a closed pick list is filled with.
     pub pick: Color32,
+    pub success: Color32,
     pub danger: Color32,
 }
 
@@ -58,6 +59,7 @@ pub const LIGHT: Palette = Palette {
     primary: Color32::from_rgb(0x00, 0x66, 0xCC),
     strong: Color32::from_rgb(0x00, 0x52, 0xA3),
     pick: Color32::from_rgb(0xC7, 0xD8, 0xE8),
+    success: Color32::from_rgb(0x00, 0x87, 0x58),
     danger: Color32::from_rgb(0xD9, 0x36, 0x4F),
 };
 
@@ -70,6 +72,7 @@ pub const DARK: Palette = Palette {
     primary: Color32::from_rgb(0x4F, 0xA3, 0xFF),
     strong: Color32::from_rgb(0x7A, 0xBA, 0xFF),
     pick: Color32::from_rgb(0x16, 0x22, 0x2E),
+    success: Color32::from_rgb(0x00, 0xCC, 0x85),
     danger: Color32::from_rgb(0xFF, 0x5E, 0x73),
 };
 

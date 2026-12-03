@@ -6,18 +6,19 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use anyhow::Result;
-use cie_firma::StampImage;
 use cie_firma::keyring::{self, CardSecret};
+use cie_firma::{PadesOptions, StampImage};
 use cie_lib::{PcscContext, Presence, Watch};
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use rust_i18n::t;
 
-use crate::preview::{Document, move_stamp};
+use crate::preview::{Document, move_stamp, to_pdf_rect};
 use crate::settings::{self, Settings};
+use crate::sign;
 use crate::snap::Drag;
 use crate::theme::Mode;
 
@@ -51,9 +52,6 @@ fn next_zoom(current: f32, direction: i32) -> f32 {
     ZOOM_STOPS[next as usize]
 }
 
-/// ponytail: copied from cie-gui's `job.rs`, which cannot be included because
-/// its watch is an iced stream. Moves to a shared module with the signing
-/// thread in phase 2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Pades,
@@ -119,6 +117,21 @@ impl Card {
     }
 }
 
+#[derive(Debug, Default)]
+pub enum Phase {
+    #[default]
+    Idle,
+    Pin {
+        pin: String,
+        remember: bool,
+    },
+    Running {
+        step: usize,
+    },
+    Done(PathBuf),
+    Failed(String),
+}
+
 pub struct State {
     // Document
     pub path: Option<PathBuf>,
@@ -144,6 +157,7 @@ pub struct State {
 
     pub card: Card,
     pub notice: Option<String>,
+    pub phase: Phase,
     pub mode: Mode,
 
     pub settings: Settings,
@@ -158,6 +172,7 @@ pub struct State {
     ctx: egui::Context,
     presence: Receiver<Presence>,
     identifying: Option<Receiver<Option<String>>>,
+    job: Option<Receiver<sign::Message>>,
 }
 
 impl State {
@@ -185,6 +200,7 @@ impl State {
             output_chosen: false,
             card: Card::default(),
             notice: None,
+            phase: Phase::Idle,
             mode: settings.theme,
             settings,
             signature: None,
@@ -194,6 +210,7 @@ impl State {
             ctx: ctx.clone(),
             presence: watch(ctx.clone()),
             identifying: None,
+            job: None,
         };
         state.load_signature();
         state
@@ -204,12 +221,105 @@ impl State {
     }
 
     pub fn can_look(&self) -> bool {
-        self.identifying.is_none()
+        self.identifying.is_none() && self.job.is_none()
     }
 
     /// A document and a card are enough to press Firma: the PIN comes after.
     pub fn can_sign(&self) -> bool {
-        self.bytes.is_some() && self.identifying.is_none() && self.card.here()
+        self.bytes.is_some() && self.can_look() && self.card.here()
+    }
+
+    pub fn sign(&mut self) {
+        if self.job.is_some() {
+            return;
+        }
+        self.notice = None;
+        // Knowing the keyring entry exists is enough here. The worker reads
+        // the PIN because unlocking the keyring can block.
+        match self.card.id.clone().filter(|_| self.card.stored.is_some()) {
+            Some(id) => self.start_signing(sign::Pin::Stored(id), false),
+            None => {
+                // Riprova asks for a fresh PIN so a typo does not burn another try.
+                self.phase = Phase::Pin {
+                    pin: String::new(),
+                    remember: true,
+                };
+            }
+        }
+    }
+
+    pub fn pin_changed(&mut self, pin: String) {
+        if let Phase::Pin { pin: slot, .. } = &mut self.phase {
+            // The card allows three tries and must not burn one on a stray keystroke.
+            *slot = pin.chars().filter(char::is_ascii_digit).take(8).collect();
+        }
+    }
+
+    pub fn set_remember(&mut self, on: bool) {
+        if let Phase::Pin { remember, .. } = &mut self.phase {
+            *remember = on;
+        }
+    }
+
+    pub fn confirm_pin(&mut self) {
+        if let Phase::Pin { pin, remember } = &self.phase
+            && pin.len() == 8
+        {
+            self.start_signing(sign::Pin::Typed(pin.clone()), *remember);
+        }
+    }
+
+    pub fn dismiss(&mut self) {
+        self.phase = Phase::Idle;
+    }
+
+    fn start_signing(&mut self, pin: sign::Pin, remember: bool) {
+        // A card can arrive while the PIN prompt is open and start a look.
+        if !self.can_look() {
+            return;
+        }
+        let Some(bytes) = self.bytes.clone() else {
+            self.phase = Phase::Failed(t!("sign.no_document").to_string());
+            return;
+        };
+
+        // Only a PIN just typed is worth filing; a stored PIN is already in the keyring.
+        if remember && let sign::Pin::Typed(typed) = &pin {
+            self.remember(typed);
+        }
+
+        self.phase = Phase::Running { step: 0 };
+        self.job = Some(sign::spawn(
+            sign::Request {
+                bytes,
+                kind: self.kind,
+                pin,
+                output: self.output.clone(),
+                options: self.pades_options(),
+            },
+            self.ctx.clone(),
+        ));
+    }
+
+    fn pades_options(&self) -> PadesOptions {
+        match &self.document {
+            Some(doc) if self.kind == Kind::Pades => PadesOptions {
+                page: self.page as u32,
+                rect: to_pdf_rect(self.stamp, &doc.geometry(self.page)),
+                also_on: self
+                    .placed
+                    .iter()
+                    .map(|&(page, rect)| (page as u32, to_pdf_rect(rect, &doc.geometry(page))))
+                    .collect(),
+                reason: (!self.reason.trim().is_empty()).then(|| self.reason.trim().to_string()),
+                certify: self.certify,
+                stamp: cie_firma::Stamp::Composed {
+                    template: self.settings.active().clone(),
+                    image: self.signature.as_ref().map(|s| s.image.clone()),
+                },
+            },
+            _ => PadesOptions::default(),
+        }
     }
 
     pub fn shows_preview(&self) -> bool {
@@ -443,25 +553,81 @@ impl State {
         }
     }
 
-    /// Drains what the reader threads have said since the last frame.
+    fn remember(&mut self, pin: &str) {
+        let Some(id) = self.card.id.clone() else {
+            return;
+        };
+        let entry = CardSecret {
+            pin: pin.to_string().into(),
+            ..self.card.stored.clone().unwrap_or_default()
+        };
+        match keyring::store(&id, &entry) {
+            Ok(()) => {
+                self.card.stored = Some(entry.without_pin());
+                self.notice = Some(t!("keyring.saved").to_string());
+            }
+            Err(e) => {
+                self.notice = Some(t!("keyring.not_saved", error = format!("{e:#}")).to_string());
+            }
+        }
+    }
+
+    /// Drains what the background threads have said since the last frame.
     pub fn poll(&mut self) {
         while let Ok(presence) = self.presence.try_recv() {
             self.saw(presence);
         }
 
-        let Some(Ok(id)) = self.identifying.as_ref().map(Receiver::try_recv) else {
-            return;
-        };
-        // A card lifted while the look was out: the answer is about a card
-        // that has left.
-        let id = id.filter(|_| self.card.here());
-        self.card.stored = id
-            .as_deref()
-            .and_then(keyring::read)
-            .map(CardSecret::without_pin);
-        self.card.id = id;
-        self.card.asked = true;
-        self.identifying = None;
+        if let Some(Ok(id)) = self.identifying.as_ref().map(Receiver::try_recv) {
+            // A card lifted while the look was out: the answer is about a card
+            // that has left.
+            let id = id.filter(|_| self.card.here());
+            self.card.stored = id
+                .as_deref()
+                .and_then(keyring::read)
+                .map(CardSecret::without_pin);
+            self.card.id = id;
+            self.card.asked = true;
+            self.identifying = None;
+        }
+
+        if self.job.is_some() {
+            self.poll_job();
+            self.identify_if_needed();
+        }
+    }
+
+    fn poll_job(&mut self) {
+        let Some(rx) = &self.job else { return };
+        loop {
+            match rx.try_recv() {
+                Ok(sign::Message::Progress) => {
+                    let step = match &self.phase {
+                        Phase::Running { step } => step + 1,
+                        _ => 1,
+                    };
+                    self.phase = Phase::Running { step };
+                }
+                Ok(sign::Message::Done { path, holder }) => {
+                    self.learn(holder);
+                    self.phase = Phase::Done(path);
+                    self.job = None;
+                    return;
+                }
+                Ok(sign::Message::Failed(e)) => {
+                    self.phase = Phase::Failed(e);
+                    self.job = None;
+                    return;
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    // A worker that exits without an outcome must still release the modal.
+                    self.phase = Phase::Failed(String::new());
+                    self.job = None;
+                    return;
+                }
+            }
+        }
     }
 
     /// Anything read off the old card stops being true the moment it leaves.
@@ -476,6 +642,32 @@ impl State {
         } else {
             self.card.id = None;
             self.card.stored = None;
+        }
+    }
+
+    /// A card that arrived during signing still needs a look once the reader is free.
+    fn identify_if_needed(&mut self) {
+        if self.card.presence == Presence::Card && !self.card.asked {
+            self.look();
+        }
+    }
+
+    fn learn(&mut self, holder: Option<cie_lib::DatiTitolare>) {
+        let (Some(holder), Some(id)) = (holder, self.card.id.clone()) else {
+            return;
+        };
+        // Keep the holder only for a saved PIN. A plain read avoids a second unlock.
+        let Some(stored) = keyring::read(&id) else {
+            return;
+        };
+        let learnt = CardSecret {
+            pin: stored.pin.clone(),
+            name: holder.nome,
+            surname: holder.cognome,
+            tax_code: holder.codice_fiscale,
+        };
+        if learnt != stored && keyring::store(&id, &learnt).is_ok() {
+            self.card.stored = Some(learnt.without_pin());
         }
     }
 
@@ -545,9 +737,13 @@ mod tests {
     const MINIMAL_PDF: &[u8] = include_bytes!("../../cie-firma/tests/fixtures/minimo.pdf");
 
     fn with_a_pdf() -> (State, tempfile::TempDir) {
+        with_pdf_bytes(MINIMAL_PDF)
+    }
+
+    fn with_pdf_bytes(pdf: &[u8]) -> (State, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("documento.pdf");
-        std::fs::write(&path, MINIMAL_PDF).unwrap();
+        std::fs::write(&path, pdf).unwrap();
         let mut state = State::new(&egui::Context::default());
         state.open(path);
         assert!(state.document.is_some(), "{:?}", state.open_error);
@@ -598,6 +794,140 @@ mod tests {
         state.open(path);
         assert!(state.document.is_some());
         assert!(state.placed.is_empty());
+    }
+
+    #[test]
+    fn placed_stamps_use_the_geometry_of_their_own_pages() {
+        let mut doc = lopdf::Document::load_mem(MINIMAL_PDF).unwrap();
+        let first = doc.get_pages()[&1];
+        let mut page = doc.get_dictionary(first).unwrap().clone();
+        let parent = page.get(b"Parent").unwrap().as_reference().unwrap();
+        let second = doc.add_object(page.clone());
+        page.set(
+            "CropBox",
+            vec![10.into(), 20.into(), 210.into(), 420.into()],
+        );
+        page.set("Rotate", 90);
+        let third = doc.add_object(page);
+        let pages = doc.get_dictionary_mut(parent).unwrap();
+        pages.set("Kids", vec![first.into(), second.into(), third.into()]);
+        pages.set("Count", 3);
+        let mut pdf = Vec::new();
+        doc.save_to(&mut pdf).unwrap();
+
+        let (mut state, _dir) = with_pdf_bytes(&pdf);
+        let stamp = [0.25, 0.25, 0.75, 0.5];
+        state.stamp_changed(stamp);
+        let first_rect = state.pades_options().rect;
+        state.add_stamp();
+        state.turn(true);
+        state.turn(true);
+        state.stamp_changed(stamp);
+        state.add_stamp();
+        state.turn(false);
+
+        let options = state.pades_options();
+        assert_eq!(options.page, 1);
+        assert_eq!(
+            options.also_on,
+            vec![(0, first_rect), (2, [60.0, 120.0, 110.0, 320.0])]
+        );
+
+        state.pick_stamp(0);
+        assert_eq!(state.page, 0);
+        assert_eq!(state.stamp, stamp);
+        state.remove_stamp();
+        assert_eq!(state.page, 2);
+        assert_eq!(state.stamp, stamp);
+    }
+
+    #[test]
+    fn signing_needs_a_document_and_a_card() {
+        assert!(!State::new(&egui::Context::default()).can_sign());
+
+        let (mut state, _dir) = with_a_pdf();
+        state.saw(Presence::NoReader);
+        assert!(!state.can_sign(), "no reader to sign with");
+
+        state.saw(Presence::Empty);
+        assert!(!state.can_sign(), "a reader on its own signs nothing");
+
+        state.saw(Presence::Card);
+        assert!(!state.can_sign(), "the look has the card");
+
+        state.identifying = None;
+        assert!(state.can_sign());
+    }
+
+    #[test]
+    fn firma_asks_for_the_pin_when_the_keyring_is_empty() {
+        let (mut state, _dir) = with_a_pdf();
+        state.sign();
+
+        assert!(matches!(state.phase, Phase::Pin { .. }));
+    }
+
+    #[test]
+    fn the_pin_field_takes_eight_digits_and_no_more() {
+        let (mut state, _dir) = with_a_pdf();
+        state.sign();
+
+        state.pin_changed("12ab34-56789".to_string());
+        let Phase::Pin { pin, .. } = &state.phase else {
+            panic!("not asking for a PIN");
+        };
+        assert_eq!(pin, "12345678");
+    }
+
+    #[test]
+    fn a_short_pin_does_not_start_the_card() {
+        let (mut state, _dir) = with_a_pdf();
+        state.sign();
+        state.pin_changed("1234".to_string());
+        state.confirm_pin();
+
+        assert!(
+            matches!(state.phase, Phase::Pin { .. }),
+            "should still be asking"
+        );
+        assert!(state.job.is_none());
+    }
+
+    #[test]
+    fn the_reader_is_left_alone_while_a_signature_runs() {
+        let (mut state, _dir) = with_a_pdf();
+        let (_tx, rx) = channel();
+        state.job = Some(rx);
+
+        state.look();
+
+        assert!(!state.looking());
+        assert!(!state.can_look());
+        assert!(!state.can_sign());
+    }
+
+    #[test]
+    fn a_card_arriving_mid_signature_is_not_looked_at() {
+        let mut state = State::new(&egui::Context::default());
+        let (presence_tx, presence_rx) = channel();
+        state.presence = presence_rx;
+        let (job_tx, job_rx) = channel();
+        state.job = Some(job_rx);
+
+        presence_tx.send(Presence::Card).unwrap();
+        job_tx.send(sign::Message::Progress).unwrap();
+        state.poll();
+
+        assert_eq!(state.card.presence, Presence::Card);
+        assert!(!state.looking(), "the signing thread has the card");
+        assert!(matches!(state.phase, Phase::Running { step: 1 }));
+
+        job_tx.send(sign::Message::Failed("Errore".into())).unwrap();
+        state.poll();
+
+        assert!(matches!(state.phase, Phase::Failed(_)));
+        assert!(state.job.is_none());
+        assert!(state.looking(), "the reader is free");
     }
 
     #[test]

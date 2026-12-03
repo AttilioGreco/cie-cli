@@ -7,6 +7,7 @@ mod preview;
 #[path = "../../cie-gui/src/settings.rs"]
 mod settings;
 mod sidebar;
+mod sign;
 #[path = "../../cie-gui/src/snap.rs"]
 #[cfg_attr(
     not(test),
@@ -23,7 +24,7 @@ use cie_lib::Presence;
 use eframe::egui::{self, Align, Key, Layout, Modifiers, RichText, Ui};
 use rust_i18n::t;
 
-use state::State;
+use state::{Phase, State};
 use theme::icon;
 
 rust_i18n::i18n!("../../locales", fallback = "it");
@@ -94,6 +95,7 @@ impl eframe::App for State {
         egui::CentralPanel::default()
             .frame(theme::desk(ui))
             .show(ui, |ui| board::desk(self, ui));
+        sign::panel(self, ui);
     }
 }
 
@@ -101,6 +103,10 @@ impl State {
     /// Shortcuts and dropped files. Keys only count when no widget has the
     /// keyboard: a field with the cursor in it keeps its own arrows.
     fn input(&mut self, ctx: &egui::Context) {
+        // The modal covers widget input, but these shortcuts and drops read raw events.
+        if !matches!(self.phase, Phase::Idle) {
+            return;
+        }
         if let Some(path) = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -214,11 +220,12 @@ fn action_bar(state: &mut State, ui: &mut Ui) {
 }
 
 /// Firma, and - when it is dead - what it is waiting for.
-///
-/// ponytail: pressing it does nothing until the signing flow of phase 2.
-fn sign_button(state: &State, ui: &mut Ui) {
+fn sign_button(state: &mut State, ui: &mut Ui) {
     let face = RichText::new(t!("sign.action")).font(theme::strong(15.0));
     let response = theme::primary(ui, face, state.can_sign());
+    if response.clicked() {
+        state.sign();
+    }
 
     // Nothing open explains itself from the middle of the desk.
     if state.can_sign() || state.bytes.is_none() || state.card.here() {
