@@ -7,6 +7,8 @@ versionamento e' [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Changed
 
 - La GUI e' riscritta su egui al posto di iced: stessa finestra, stesse
