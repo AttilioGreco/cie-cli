@@ -1,28 +1,12 @@
-//! PDF preview and conversion of the stamp rectangle into PDF points.
-//!
-//! This is the only non-trivial calculation in the GUI. The user drags the
-//! rectangle over the image they see, but underskrift's
-//! `SignatureRect::Absolute` goes straight into the annotation's `/Rect`:
-//! **unrotated user space, origin bottom left**. The image, on the other hand,
-//! is rotated per `/Rotate`, cropped to the crop box, and has its origin top
-//! left.
-//!
-//! Ignoring rotation and crop box puts the signature in the wrong place with
-//! no visible error - and scanned PDFs often carry both.
-
-use anyhow::{anyhow, Result};
-use iced::widget::image;
-use hayro::hayro_interpret::InterpreterSettings;
-use hayro::hayro_syntax::page::Rotation;
-use hayro::hayro_syntax::Pdf;
-use hayro::vello_cpu::color::palette::css::WHITE;
-use hayro::{RenderCache, RenderSettings};
 use std::sync::Arc;
 
-/// An open PDF, ready to be previewed.
-///
-/// It does not own the bytes: those are the same ones that go to the card, and
-/// the wizard holds them in an `Arc` that hayro shares without copying.
+use anyhow::{Result, anyhow};
+use eframe::egui::ColorImage;
+use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_syntax::{Pdf, page::Rotation};
+use hayro::vello_cpu::color::palette::css::WHITE;
+use hayro::{RenderCache, RenderSettings};
+
 pub struct Document {
     pdf: Pdf,
 }
@@ -37,6 +21,7 @@ pub struct Geometry {
 }
 
 impl Document {
+    /// Shares the bytes that go to the card rather than reading the file again.
     pub fn open(bytes: &Arc<Vec<u8>>) -> Result<Self> {
         let pdf = Pdf::new(bytes.clone()).map_err(|e| anyhow!("PDF illeggibile: {e:?}"))?;
         if pdf.pages().is_empty() {
@@ -58,26 +43,19 @@ impl Document {
         }
     }
 
-    /// Size of the page as displayed, in PDF points, rotation included.
-    ///
-    /// Waiting for the draggable stamp: the mock-up has to be drawn at the same
-    /// scale it will have in the PDF, which is this over the on-screen width.
     pub fn display_size(&self, page: usize) -> (f32, f32) {
         self.pdf.pages()[page].render_dimensions()
     }
 
-    /// Aspect ratio of the page as displayed, rotation included.
     pub fn aspect_ratio(&self, page: usize) -> f32 {
         let (w, h) = self.display_size(page);
         if h > 0.0 { w / h } else { 1.0 }
     }
 
-    /// Rasterizes a page at the given width, in pixels.
-    pub fn render(&self, page: usize, width_px: f32) -> image::Handle {
+    pub fn render(&self, page: usize, width_px: u32) -> ColorImage {
         let p = &self.pdf.pages()[page];
         let (width_pt, _) = p.render_dimensions();
-        let scale = (width_px / width_pt.max(1.0)).clamp(0.05, 8.0);
-
+        let scale = (width_px as f32 / width_pt.max(1.0)).clamp(0.05, 8.0);
         let pixmap = hayro::render(
             p,
             &RenderCache::new(),
@@ -85,28 +63,25 @@ impl Document {
             &RenderSettings {
                 x_scale: scale,
                 y_scale: scale,
-                // Without a background the page comes out transparent and on a
-                // dark theme the document is unreadable.
                 bg_color: WHITE,
                 ..Default::default()
             },
         );
 
-        // hayro hands back premultiplied RGBA, which would need dividing back
-        // out - except `bg_color` above makes every pixel opaque, and at alpha
-        // 255 premultiplied and straight are the same bytes. Walking a hundred
-        // megabytes to multiply by one is not free at these sizes.
-        debug_assert!(
-            pixmap.data_as_u8_slice().chunks_exact(4).all(|p| p[3] == 255),
-            "an opaque background should leave no alpha to undo"
-        );
-
-        image::Handle::from_rgba(
-            pixmap.width() as u32,
-            pixmap.height() as u32,
-            pixmap.data_as_u8_slice().to_vec(),
+        // The white background makes premultiplied and straight RGBA identical.
+        ColorImage::from_rgba_unmultiplied(
+            [pixmap.width() as usize, pixmap.height() as usize],
+            pixmap.data_as_u8_slice(),
         )
     }
+}
+
+/// What the pointer has hold of on the box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grab {
+    Body,
+    /// 0 = top left, 1 = top right, 2 = bottom left, 3 = bottom right.
+    Corner(usize),
 }
 
 /// Smallest side the stamp may be shrunk to, as a fraction of the page.
@@ -114,17 +89,6 @@ impl Document {
 /// Below this the mock-up stops being legible and, more to the point, a stamp
 /// you cannot grab again is a stamp you cannot fix.
 const MIN_SIDE: f32 = 0.03;
-
-/// Which grip on the stamp is being dragged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-
-pub enum Grab {
-    /// The body: the whole rectangle travels.
-    Body,
-    /// A corner, indexed 0 = top left, 1 = top right, 2 = bottom left,
-    /// 3 = bottom right.
-    Corner(usize),
-}
 
 /// Puts a stamp back in order: corners sorted, minimum size enforced, and the
 /// whole thing kept on the page.
@@ -225,7 +189,10 @@ mod tests {
 
     fn close(got: [f32; 4], want: [f32; 4]) {
         for (i, (a, b)) in got.iter().zip(want.iter()).enumerate() {
-            assert!((a - b).abs() < 0.01, "component {i}: {got:?} instead of {want:?}");
+            assert!(
+                (a - b).abs() < 0.01,
+                "component {i}: {got:?} instead of {want:?}"
+            );
         }
     }
 
@@ -283,9 +250,8 @@ mod tests {
 
         // `0.5 + MIN_SIDE - 0.5` is not exactly MIN_SIDE in f32, and a few
         // billionths of a page are nobody's problem.
-        let big_enough = |r: [f32; 4]| {
-            r[2] - r[0] >= MIN_SIDE - 1e-6 && r[3] - r[1] >= MIN_SIDE - 1e-6
-        };
+        let big_enough =
+            |r: [f32; 4]| r[2] - r[0] >= MIN_SIDE - 1e-6 && r[3] - r[1] >= MIN_SIDE - 1e-6;
 
         // Collapsed to nothing: it must come back grabbable.
         let r = normalise([0.5, 0.5, 0.5, 0.5]);
@@ -308,9 +274,18 @@ mod tests {
         // Shoved well past the right and bottom edges: it stops flush, same
         // size. Squashing it here would be the easy bug.
         let shoved = move_stamp(stamp, 5.0, 5.0);
-        assert!((shoved[2] - 1.0).abs() < 1e-6 && (shoved[3] - 1.0).abs() < 1e-6, "{shoved:?}");
-        assert!((shoved[2] - shoved[0] - 0.2).abs() < 1e-6, "width changed: {shoved:?}");
-        assert!((shoved[3] - shoved[1] - 0.1).abs() < 1e-6, "height changed: {shoved:?}");
+        assert!(
+            (shoved[2] - 1.0).abs() < 1e-6 && (shoved[3] - 1.0).abs() < 1e-6,
+            "{shoved:?}"
+        );
+        assert!(
+            (shoved[2] - shoved[0] - 0.2).abs() < 1e-6,
+            "width changed: {shoved:?}"
+        );
+        assert!(
+            (shoved[3] - shoved[1] - 0.1).abs() < 1e-6,
+            "height changed: {shoved:?}"
+        );
     }
 
     #[test]

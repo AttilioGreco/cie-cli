@@ -51,9 +51,6 @@ about:
     it: Sorgenti
     en: Source
   credits:
-    it: "Costruito su underskrift (PAdES e CAdES), hayro (anteprima PDF) e iced (interfaccia). Carattere Titillium Web, SIL Open Font License 1.1."
-    en: "Built on underskrift (PAdES and CAdES), hayro (PDF preview) and iced (interface). Titillium Web typeface, SIL Open Font License 1.1."
-  credits_egui:
     it: "Costruito su underskrift (PAdES e CAdES), hayro (anteprima PDF) e egui (interfaccia). Carattere Titillium Web, SIL Open Font License 1.1."
     en: "Built on underskrift (PAdES and CAdES), hayro (PDF preview) and egui (interface). Titillium Web typeface, SIL Open Font License 1.1."
 

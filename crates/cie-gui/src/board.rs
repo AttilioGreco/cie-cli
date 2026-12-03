@@ -1,7 +1,7 @@
 //! The desk: the page with the signature box over it, and the pager under it.
 //!
 //! Everything about the box is in fractions of the page (`0..1`, y
-//! downwards), as in cie-gui's `view::stamp` and `view::board`.
+//! downwards).
 
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke,

@@ -7,6 +7,14 @@ versionamento e' [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
 
+### Changed
+
+- La GUI e' riscritta su egui al posto di iced: stessa finestra, stesse
+  impostazioni (il file esistente si legge cosi' com'e'), stesso binario
+  `cie-gui`.
+- Con `RUST_LOG=cie_gui=debug` la GUI dice perche' non vede il lettore o non
+  legge la carta, invece di tacerlo.
+
 ## [0.1.8] - 2026-08-24
 
 ## [0.1.8] - 2026-08-24

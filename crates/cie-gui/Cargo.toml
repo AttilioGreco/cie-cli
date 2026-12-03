@@ -61,20 +61,23 @@ installer-mode = "currentUser"
 languages = ["it-IT"]
 
 [dependencies]
-zeroize.workspace = true
+anyhow.workspace = true
 cie-firma.workspace = true
 cie-lib.workspace = true
-anyhow.workspace = true
+zeroize.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 # Le impostazioni utente stanno in un JSON accanto alla configurazione del
 # desktop: il portachiavi e' per il PIN, non per le preferenze.
 serde.workspace = true
 serde_json.workspace = true
 
-# `tokio` serve solo per `iced::time::every`, che drena il canale della carta.
-iced = { version = "0.14", features = ["canvas", "image", "advanced", "tokio"] }
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 rfd = "0.17"
 hayro = "0.7"
+# Decodifica la firma autografa per l'anteprima.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 # Le stringhe a video stanno in `locales/`, compilate dentro il binario.
 rust-i18n = "4"

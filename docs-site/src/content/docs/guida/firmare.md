@@ -111,7 +111,8 @@ Su un `.p7m`: gli stessi validatori, oppure `cie` da riga di comando.
 
 ## Il tema
 
-L'interruttore in alto a destra sceglie fra chiaro, scuro e *segui il sistema*.
+Dal menu **Impostazioni → Tema** scegli fra chiaro, scuro e *segui il sistema*.
+La scelta resta per le volte successive.
 
 ## Le stesse firme da riga di comando
 

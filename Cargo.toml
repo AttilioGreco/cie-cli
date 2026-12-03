@@ -6,7 +6,6 @@ members = [
     "crates/cie-pgp",
     "crates/cie-cli",
     "crates/cie-gui",
-    "crates/cie-gui-egui",
 ]
 
 [workspace.package]
