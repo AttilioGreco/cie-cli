@@ -42,6 +42,9 @@ identifier = "it.crazylinux.cie-cli"
 # Use native ARM runners instead of QEMU for aarch64 Linux targets
 [dist.github-custom-runners]
 aarch64-unknown-linux-gnu = "ubuntu-24.04-arm"
+# macos-latest e non un numero: GitHub ritira le immagini vecchie (macos-14 ora
+# viene rifiutato) e la release resterebbe senza il binario per i Mac Apple.
+aarch64-apple-darwin = "macos-latest"
 
 # System dependencies needed for build
 [dist.dependencies.apt]

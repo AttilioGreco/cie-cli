@@ -7,6 +7,13 @@ versionamento e' [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
 
+### Fixed
+
+- La 0.2.0 non e' mai uscita: i Mac su cui GitHub costruiva i pacchetti per
+  macOS non esistono piu', e senza quelli la release non veniva pubblicata.
+  Ora i Mac Apple usano sempre l'immagine piu' recente e i Mac Intel l'ultima
+  rimasta. Per la prima volta esce anche il `.dmg` per Mac Intel.
+
 ## [0.2.0] - 2026-12-04
 
 ### Changed

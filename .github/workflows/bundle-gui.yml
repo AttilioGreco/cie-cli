@@ -36,9 +36,13 @@ jobs:
           - os: ubuntu-22.04
             formats: deb,appimage
           # Solo il .app: il .dmg lo fa il passo dopo, a firma messa.
-          - os: macos-14
+          # macos-14 e macos-13 non ci sono piu': il primo viene rifiutato,
+          # il secondo resta in coda finche' GitHub annulla il job dopo 24 ore.
+          # Per Apple Silicon segue l'immagine corrente; macos-15-intel e'
+          # l'ultima immagine Intel che GitHub fornisce.
+          - os: macos-latest
             formats: app
-          - os: macos-13
+          - os: macos-15-intel
             formats: app
           - os: windows-latest
             formats: nsis,wix
