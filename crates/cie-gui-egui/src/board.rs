@@ -130,6 +130,26 @@ fn stamp(state: &mut State, ui: &mut Ui, page: Rect) {
     let boxed = share(page, state.stamp);
     let id = ui.scope_id().with("stamp");
 
+    // Register the boxes in paint order so the active box and its grips win overlaps.
+    let mut picked = None;
+    for (index, &(on_page, stamp)) in state.placed.iter().enumerate() {
+        if on_page != state.page {
+            continue;
+        }
+        let rect = share(page, stamp);
+        let response = ui.interact(rect, id.with(("placed", index)), Sense::click());
+        if response.hovered() && ui.rect_contains_pointer(rect) {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if response.clicked()
+            && let Some(at) = response
+                .interact_pointer_pos()
+                .filter(|&p| response.interact_rect.contains(p))
+        {
+            picked = Some((index, at));
+        }
+    }
+
     let body = ui.interact(boxed, id, Sense::drag());
     let mut held = vec![(body, Grab::Body)];
     // After the body, so the corners win where the two overlap.
@@ -145,6 +165,7 @@ fn stamp(state: &mut State, ui: &mut Ui, page: Rect) {
         );
         held.push((r, Grab::Corner(i)));
     }
+    let picked = picked.filter(|&(_, at)| !held.iter().any(|(r, _)| r.interact_rect.contains(at)));
 
     let anchors = Anchors::page(page_pt);
     // Alt inverts the setting rather than only switching latching off.
@@ -213,40 +234,46 @@ fn stamp(state: &mut State, ui: &mut Ui, page: Rect) {
         }
     }
 
-    paint_stamp(state, ui, page, page_pt.0);
+    if let Some((index, _)) = picked {
+        state.pick_stamp(index);
+    }
+    paint_stamps(state, ui, page, page_pt.0);
 }
 
-fn paint_stamp(state: &State, ui: &Ui, page: Rect, page_width_pt: f32) {
+fn paint_stamps(state: &State, ui: &Ui, page: Rect, page_width_pt: f32) {
     let painter = ui.painter();
     let accent = theme::palette(ui).primary;
-    let boxed = share(page, state.stamp);
-    let template = state.settings.active();
-
-    // The paper exactly as the template asks: a transparent stamp has to look
-    // transparent here, or the preview lies about the page.
-    if template.background {
-        painter.rect_filled(boxed, 0.0, Color32::WHITE);
-    }
-    if template.border {
-        painter.rect_stroke(
-            boxed,
-            0.0,
-            Stroke::new(1.0, Color32::from_gray(51)),
-            StrokeKind::Inside,
-        );
-    }
-    painter.rect_stroke(boxed, 0.0, Stroke::new(1.5, accent), StrokeKind::Middle);
-    let side = grip(boxed);
-    for c in corners(boxed) {
-        painter.rect_filled(Rect::from_center_size(c, vec2(side, side)), 0.0, accent);
-    }
 
     let facts = cie_firma::Facts::preview(
         state.known_holder().as_ref(),
         (!state.reason.trim().is_empty()).then(|| state.reason.trim()),
     );
-    let box_width_pt = (state.stamp[2] - state.stamp[0]) * page_width_pt;
-    paint(ui, boxed, &template.resolve(&facts), state, box_width_pt);
+    let pieces = state.settings.active().resolve(&facts);
+    let paint = |stamp: [f32; 4], opacity| {
+        let rect = share(page, stamp);
+        let box_width_pt = (stamp[2] - stamp[0]) * page_width_pt;
+        paint_stamp(state, ui, rect, &pieces, box_width_pt, opacity);
+        rect
+    };
+    for &(_, stamp) in state
+        .placed
+        .iter()
+        .filter(|(on_page, _)| *on_page == state.page)
+    {
+        painter.rect_stroke(
+            paint(stamp, 0.8),
+            0.0,
+            Stroke::new(1.0, accent.gamma_multiply(0.45)),
+            StrokeKind::Middle,
+        );
+    }
+
+    let boxed = paint(state.stamp, 1.0);
+    painter.rect_stroke(boxed, 0.0, Stroke::new(1.5, accent), StrokeKind::Middle);
+    let side = grip(boxed);
+    for c in corners(boxed) {
+        painter.rect_filled(Rect::from_center_size(c, vec2(side, side)), 0.0, accent);
+    }
 
     // Across the page, not the box: what they say is where the box landed on
     // the sheet. Dashed, so one along the box's own edge still reads.
@@ -272,16 +299,36 @@ fn paint_stamp(state: &State, ui: &Ui, page: Rect, page_width_pt: f32) {
     }
 }
 
-/// The box's contents, where and how the renderer will put them.
-///
 /// `box_width_pt` turns a type size in points into pixels, so a box dragged
 /// twice as wide shows type at the size it will really be printed at.
-fn paint(ui: &Ui, boxed: Rect, pieces: &[Drawn], state: &State, box_width_pt: f32) {
+fn paint_stamp(
+    state: &State,
+    ui: &Ui,
+    boxed: Rect,
+    pieces: &[Drawn],
+    box_width_pt: f32,
+    opacity: f32,
+) {
+    let template = state.settings.active();
+    let mut painter = ui.painter().clone();
+    painter.multiply_opacity(opacity);
+    if template.background {
+        painter.rect_filled(boxed, 0.0, Color32::WHITE);
+    }
+    if template.border {
+        painter.rect_stroke(
+            boxed,
+            0.0,
+            Stroke::new(1.0, Color32::from_gray(51)),
+            StrokeKind::Inside,
+        );
+    }
+
     let px_per_pt = boxed.width() / box_width_pt.max(1.0);
     for drawn in pieces {
         let area = share(boxed, drawn.placed.rect);
         // The renderer clips to the piece's rectangle, so the preview does too.
-        let painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
+        let painter = painter.with_clip_rect(area);
         match &drawn.ink {
             Ink::Picture => {
                 let Some(signature) = &state.signature else {

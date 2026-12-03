@@ -211,6 +211,27 @@ fn stamp(state: &mut State, ui: &mut Ui) {
                     .margin(vec2(6.0, 5.0)),
             );
         });
+        if theme::quiet(
+            ui,
+            RichText::new(t!("stamp.add")).size(13.0),
+            state.document.is_some(),
+        )
+        .clicked()
+        {
+            state.add_stamp();
+        }
+        if !state.placed.is_empty()
+            && theme::quiet(ui, RichText::new(t!("stamp.remove")).size(13.0), true).clicked()
+        {
+            state.remove_stamp();
+        }
+        if !state.placed.is_empty() {
+            ui.label(
+                RichText::new(t!("stamp.box_count", count = state.placed.len() + 1))
+                    .size(11.0)
+                    .weak(),
+            );
+        }
         if theme::quiet(ui, RichText::new(t!("stamp.reset")).size(13.0), true).clicked() {
             state.propose_stamp();
         }

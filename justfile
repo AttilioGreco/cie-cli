@@ -12,11 +12,11 @@ set shell := ["bash", "-c"]
 
 # Build debug binaries
 build:
-    cargo build --bin cie --bin cie-gui
+    cargo build --bin cie --bin cie-gui --bin cie-gui-egui
 
 # Build release binaries
 release:
-    cargo build --release --bin cie --bin cie-gui
+    cargo build --release --bin cie --bin cie-gui --bin cie-gui-egui
 
 # Run all workspace tests
 test:
@@ -33,11 +33,12 @@ clean:
 
 # === Install (locale) ===
 
-# Build release and install both binaries to ~/.local/bin
+# Build release and install the binaries to ~/.local/bin
 install: release
     install -Dm755 target/release/cie ~/.local/bin/cie
     install -Dm755 target/release/cie-gui ~/.local/bin/cie-gui
-    @echo "Installed: ~/.local/bin/{cie,cie-gui}"
+    install -Dm755 target/release/cie-gui-egui ~/.local/bin/cie-gui-egui
+    @echo "Installed: ~/.local/bin/{cie,cie-gui,cie-gui-egui}"
 
 # === dist (CLI: archivi + installer .pkg/.msi) ===
 

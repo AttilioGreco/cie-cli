@@ -16,7 +16,7 @@ use cie_lib::{PcscContext, Presence, Watch};
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use rust_i18n::t;
 
-use crate::preview::Document;
+use crate::preview::{Document, move_stamp};
 use crate::settings::{self, Settings};
 use crate::snap::Drag;
 use crate::theme::Mode;
@@ -131,6 +131,7 @@ pub struct State {
     pub page: usize,
     /// Fractions of the page image (`0..1`, y downwards).
     pub stamp: [f32; 4],
+    pub placed: Vec<(usize, [f32; 4])>,
     pub reason: String,
     pub certify: Option<u8>,
     pub zoom: f32,
@@ -175,6 +176,7 @@ impl State {
             kind: Kind::Pades,
             page: 0,
             stamp: DEFAULT_STAMP,
+            placed: Vec::new(),
             reason: String::new(),
             certify: None,
             zoom: 1.0,
@@ -308,9 +310,39 @@ impl State {
     /// Dragging the box over the page is another way of saying how big it is,
     /// so what it measures goes back to the template.
     pub fn stamp_changed(&mut self, stamp: [f32; 4]) {
+        self.set_stamp(self.page, stamp);
+    }
+
+    fn set_stamp(&mut self, page: usize, stamp: [f32; 4]) {
+        // The board's raster cache is keyed by page and zoom.
+        self.page = page;
         self.stamp = stamp;
         if let Some(size) = self.stamp_size_pt() {
             self.settings.active_mut().set_size_pt(size);
+        }
+    }
+
+    pub fn add_stamp(&mut self) {
+        if self.document.is_none() {
+            return;
+        }
+        self.placed.push((self.page, self.stamp));
+        let [_, top, _, bottom] = self.stamp;
+        let offset = bottom - top + 0.02;
+        let dy = if top >= offset { -offset } else { offset };
+        self.stamp = move_stamp(self.stamp, 0.0, dy);
+    }
+
+    pub fn pick_stamp(&mut self, index: usize) {
+        if let Some(placed) = self.placed.get_mut(index) {
+            let (page, stamp) = std::mem::replace(placed, (self.page, self.stamp));
+            self.set_stamp(page, stamp);
+        }
+    }
+
+    pub fn remove_stamp(&mut self) {
+        if let Some((page, stamp)) = self.placed.pop() {
+            self.set_stamp(page, stamp);
         }
     }
 
@@ -367,6 +399,7 @@ impl State {
     /// Bottom right at the template's size, anchored on the far corner so a
     /// taller box grows away from the margin rather than off the sheet.
     pub fn propose_stamp(&mut self) {
+        self.placed.clear();
         self.stamp = DEFAULT_STAMP;
         let Some((width, height)) = self.box_share() else {
             return;
@@ -508,6 +541,64 @@ fn identify(ctx: egui::Context) -> Receiver<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MINIMAL_PDF: &[u8] = include_bytes!("../../cie-firma/tests/fixtures/minimo.pdf");
+
+    fn with_a_pdf() -> (State, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("documento.pdf");
+        std::fs::write(&path, MINIMAL_PDF).unwrap();
+        let mut state = State::new(&egui::Context::default());
+        state.open(path);
+        assert!(state.document.is_some(), "{:?}", state.open_error);
+        (state, dir)
+    }
+
+    #[test]
+    fn adding_a_stamp_keeps_the_old_box_and_moves_the_active_box() {
+        let (mut state, _dir) = with_a_pdf();
+        let stamp = [0.25, 0.5, 0.75, 0.75];
+        state.stamp_changed(stamp);
+
+        state.add_stamp();
+
+        assert_eq!(state.placed, vec![(0, stamp)]);
+        assert!(state.stamp[3] < stamp[1]);
+        assert_eq!(state.stamp[3] - state.stamp[1], stamp[3] - stamp[1]);
+    }
+
+    #[test]
+    fn picking_and_removing_a_stamp_restore_the_saved_boxes() {
+        let (mut state, _dir) = with_a_pdf();
+        let first = [0.25, 0.0, 0.75, 0.25];
+        state.stamp_changed(first);
+        state.add_stamp();
+        let second = state.stamp;
+        assert!(second[1] > first[3]);
+
+        state.pick_stamp(0);
+        assert_eq!(state.stamp, first);
+        assert_eq!(state.placed, vec![(0, second)]);
+
+        state.remove_stamp();
+        assert_eq!(state.stamp, second);
+        assert!(state.placed.is_empty());
+    }
+
+    #[test]
+    fn opening_a_document_or_resetting_clears_placed_stamps() {
+        let (mut state, dir) = with_a_pdf();
+        state.add_stamp();
+        state.propose_stamp();
+        assert!(state.placed.is_empty());
+
+        state.add_stamp();
+        let path = dir.path().join("another.pdf");
+        std::fs::write(&path, MINIMAL_PDF).unwrap();
+        state.open(path);
+        assert!(state.document.is_some());
+        assert!(state.placed.is_empty());
+    }
 
     #[test]
     fn zoom_walks_the_stops_and_stays_inside_them() {
