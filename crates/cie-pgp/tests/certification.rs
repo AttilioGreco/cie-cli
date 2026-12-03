@@ -1,7 +1,7 @@
 //! La certificazione OpenPGP esercitata senza CIE.
 //!
-//! `fake::fake_signer` di `cie-firma` implementa lo stesso contratto della carta
-//! - riceve un hash, costruisce il DigestInfo, applica PKCS#1 v1.5 - quindi il
+//! `fake::fake_signer` di `cie-firma` implementa lo stesso contratto della
+//! carta: riceve un hash, costruisce il DigestInfo, applica PKCS#1 v1.5. Quindi il
 //! percorso che questi test attraversano è lo stesso della carta vera, meno il
 //! lettore.
 //!

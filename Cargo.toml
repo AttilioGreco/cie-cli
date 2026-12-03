@@ -14,7 +14,6 @@ edition = "2024"
 authors = ["Attilio Greco"]
 license = "MIT"
 repository = "https://github.com/AttilioGreco/cie-cli"
-description = "CLI e libreria per la Carta d'Identità Elettronica italiana"
 
 [workspace.dependencies]
 # Core dependencies
