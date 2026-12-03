@@ -67,6 +67,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libpcsclite-dev pkg-config libfuse2
 
+      # cargo-packager scarica AppRun con mode 764, e appimagetool (che arriva
+      # sempre dalla build continuous) da novembre 2026 rifiuta un AppRun che
+      # gli altri utenti non possono eseguire. Messo in cache gia' a 755,
+      # cargo-packager lo riusa invece di riscaricarlo.
+      - name: AppRun eseguibile da tutti (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          dir="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/AppRun-x86_64" \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 "$dir/AppRun-x86_64"
+
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-packager@${{ env.CARGO_PACKAGER_VERSION }}
