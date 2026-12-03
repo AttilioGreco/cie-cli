@@ -84,6 +84,17 @@ const LUCIDE: &str = "lucide";
 
 /// Lucide code points, as `scripts/lucide.py` cut the font in cie-gui.
 pub mod icon {
+    pub const ALIGN_LEFT: char = '\u{e185}';
+    pub const ALIGN_CENTRE: char = '\u{e182}';
+    pub const ALIGN_RIGHT: char = '\u{e183}';
+    pub const ALIGN_TOP: char = '\u{e270}';
+    pub const ALIGN_MIDDLE: char = '\u{e26c}';
+    pub const ALIGN_BOTTOM: char = '\u{e26e}';
+    pub const BOLD: char = '\u{e05d}';
+    pub const SIZE: char = '\u{e198}';
+    pub const ADD: char = '\u{e13d}';
+    pub const DUPLICATE: char = '\u{e09e}';
+    pub const REMOVE: char = '\u{e18e}';
     pub const SNAP: char = '\u{e2b5}';
     pub const CARD: char = '\u{e617}';
     pub const REREAD: char = '\u{e145}';

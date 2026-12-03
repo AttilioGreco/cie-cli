@@ -201,8 +201,9 @@ fn stamp(state: &mut State, ui: &mut Ui) {
             state.choose_template(chosen);
         }
 
-        // ponytail: the template editor is phase 4.
-        theme::secondary(ui, RichText::new(t!("template.edit")).size(13.0));
+        if theme::secondary(ui, RichText::new(t!("template.edit")).size(13.0)).clicked() {
+            state.show_templates();
+        }
 
         // A template whose picture has gone missing still signs - without the
         // picture. This is the only warning before it happens.
@@ -219,11 +220,16 @@ fn stamp(state: &mut State, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.label(RichText::new(t!("stamp.reason")).size(13.0));
-            ui.add(
-                TextEdit::singleline(&mut state.reason)
-                    .desired_width(f32::INFINITY)
-                    .margin(vec2(6.0, 5.0)),
-            );
+            if ui
+                .add(
+                    TextEdit::singleline(&mut state.reason)
+                        .desired_width(f32::INFINITY)
+                        .margin(vec2(6.0, 5.0)),
+                )
+                .changed()
+            {
+                state.settle();
+            }
         });
         if theme::quiet(
             ui,
@@ -285,7 +291,9 @@ fn certification(state: &mut State, ui: &mut Ui) {
             (Some(1), t!("stamp.certify_1"), t!("stamp.certify_1_what")),
         ];
         for (level, name, what) in levels {
-            choice(ui, &mut state.certify, level, name, what);
+            if choice(ui, &mut state.certify, level, name, what) {
+                state.settle();
+            }
         }
     });
 }

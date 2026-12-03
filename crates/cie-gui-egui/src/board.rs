@@ -4,7 +4,7 @@
 //! downwards), as in cie-gui's `view::stamp` and `view::board`.
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke,
+    self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke,
     StrokeKind, TextureOptions, Ui, UiBuilder, pos2, vec2,
 };
 use rust_i18n::t;
@@ -18,8 +18,8 @@ use crate::theme::{self, icon};
 
 /// Side of the corner grips, in pixels, and how much bigger the place to grab
 /// one is than what is drawn.
-const GRIP: f32 = 6.0;
-const SLACK: f32 = 1.8;
+pub(crate) const GRIP: f32 = 6.0;
+pub(crate) const SLACK: f32 = 1.8;
 
 /// Room around the sheet, and the pager's row under it.
 const PAD: f32 = 20.0;
@@ -230,7 +230,7 @@ fn stamp(state: &mut State, ui: &mut Ui, page: Rect) {
         if response.drag_stopped() {
             state.drag = None;
             state.guides = Default::default();
-            state.save_settings();
+            state.settle();
         }
     }
 
@@ -252,7 +252,7 @@ fn paint_stamps(state: &State, ui: &Ui, page: Rect, page_width_pt: f32) {
     let paint = |stamp: [f32; 4], opacity| {
         let rect = share(page, stamp);
         let box_width_pt = (stamp[2] - stamp[0]) * page_width_pt;
-        paint_stamp(state, ui, rect, &pieces, box_width_pt, opacity);
+        paint_stamp(state, painter, rect, &pieces, box_width_pt, opacity);
         rect
     };
     for &(_, stamp) in state
@@ -270,28 +270,40 @@ fn paint_stamps(state: &State, ui: &Ui, page: Rect, page_width_pt: f32) {
 
     let boxed = paint(state.stamp, 1.0);
     painter.rect_stroke(boxed, 0.0, Stroke::new(1.5, accent), StrokeKind::Middle);
-    let side = grip(boxed);
-    for c in corners(boxed) {
-        painter.rect_filled(Rect::from_center_size(c, vec2(side, side)), 0.0, accent);
-    }
+    paint_grips(painter, boxed, grip(boxed), accent);
 
     // Across the page, not the box: what they say is where the box landed on
-    // the sheet. Dashed, so one along the box's own edge still reads.
+    // the sheet.
+    paint_guides(painter, page, &state.guides, accent);
+}
+
+pub(crate) fn paint_grips(painter: &Painter, rect: Rect, side: f32, color: Color32) {
+    for c in corners(rect) {
+        painter.rect_filled(Rect::from_center_size(c, vec2(side, side)), 0.0, color);
+    }
+}
+
+pub(crate) fn paint_guides(
+    painter: &Painter,
+    area: Rect,
+    (xs, ys): &(Vec<f32>, Vec<f32>),
+    accent: Color32,
+) {
+    // Dashed so a guide along an outline still reads.
     let stroke = Stroke::new(1.0, accent.gamma_multiply(0.9));
-    let (xs, ys) = &state.guides;
     for x in xs {
-        let at = page.left() + x * page.width();
+        let at = area.left() + x * area.width();
         painter.extend(Shape::dashed_line(
-            &[pos2(at, page.top()), pos2(at, page.bottom())],
+            &[pos2(at, area.top()), pos2(at, area.bottom())],
             stroke,
             4.0,
             3.0,
         ));
     }
     for y in ys {
-        let at = page.top() + y * page.height();
+        let at = area.top() + y * area.height();
         painter.extend(Shape::dashed_line(
-            &[pos2(page.left(), at), pos2(page.right(), at)],
+            &[pos2(area.left(), at), pos2(area.right(), at)],
             stroke,
             4.0,
             3.0,
@@ -301,16 +313,16 @@ fn paint_stamps(state: &State, ui: &Ui, page: Rect, page_width_pt: f32) {
 
 /// `box_width_pt` turns a type size in points into pixels, so a box dragged
 /// twice as wide shows type at the size it will really be printed at.
-fn paint_stamp(
+pub(crate) fn paint_stamp(
     state: &State,
-    ui: &Ui,
+    painter: &Painter,
     boxed: Rect,
     pieces: &[Drawn],
     box_width_pt: f32,
     opacity: f32,
 ) {
     let template = state.settings.active();
-    let mut painter = ui.painter().clone();
+    let mut painter = painter.clone();
     painter.multiply_opacity(opacity);
     if template.background {
         painter.rect_filled(boxed, 0.0, Color32::WHITE);
@@ -453,7 +465,7 @@ fn centred_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     }
 }
 
-fn share(outer: Rect, [x0, y0, x1, y1]: [f32; 4]) -> Rect {
+pub(crate) fn share(outer: Rect, [x0, y0, x1, y1]: [f32; 4]) -> Rect {
     Rect::from_min_max(
         outer.min + vec2(x0 * outer.width(), y0 * outer.height()),
         outer.min + vec2(x1 * outer.width(), y1 * outer.height()),
@@ -462,7 +474,7 @@ fn share(outer: Rect, [x0, y0, x1, y1]: [f32; 4]) -> Rect {
 
 /// In the order `Grab::Corner` counts them: top left, top right, bottom left,
 /// bottom right.
-fn corners(r: Rect) -> [Pos2; 4] {
+pub(crate) fn corners(r: Rect) -> [Pos2; 4] {
     [
         r.left_top(),
         r.right_top(),
@@ -473,7 +485,7 @@ fn corners(r: Rect) -> [Pos2; 4] {
 
 /// [`GRIP`] on a box with room for it, a third of the shorter side otherwise,
 /// so a small box keeps a body to take hold of.
-fn grip(r: Rect) -> f32 {
+pub(crate) fn grip(r: Rect) -> f32 {
     GRIP.min(r.width() / 3.0).min(r.height() / 3.0)
 }
 

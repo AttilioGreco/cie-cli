@@ -3,19 +3,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod board;
+mod editor;
 mod preview;
 #[path = "../../cie-gui/src/settings.rs"]
 mod settings;
 mod sidebar;
 mod sign;
 #[path = "../../cie-gui/src/snap.rs"]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Anchors::around is the template editor's, phase 4"
-    )
-)]
 mod snap;
 mod state;
 mod theme;
@@ -37,6 +31,11 @@ const ACTION_BAR: f32 = 64.0;
 const SIDEBAR: f32 = 340.0;
 
 fn main() -> eframe::Result {
+    // Silent unless RUST_LOG asks: the reader problems only show up in the field.
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
+
     // The desktop's language, falling back to Italian: this is a tool for an
     // Italian identity document.
     if let Some(lang) = std::env::var("LANG").ok().and_then(|l| {
@@ -98,11 +97,14 @@ impl eframe::App for State {
             .show(ui, |ui| board::desk(self, ui));
         sign::panel(self, ui);
         about_panel(self, ui);
+        if self.templates_open && matches!(self.phase, Phase::Idle) {
+            editor::panel(self, ui);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        // A stamp resize normally saves on release, which might never arrive.
-        self.save_settings();
+        // A drag release or focus change might never arrive before closing.
+        self.settle();
     }
 }
 
@@ -125,6 +127,14 @@ impl State {
         if !matches!(self.phase, Phase::Idle) {
             return;
         }
+        if self.templates_open
+            && !egui::Popup::is_any_open(ctx)
+            && pressed(Modifiers::NONE, Key::Escape)
+        {
+            editor::cancel_drag(ctx);
+            self.escape();
+            return;
+        }
         if let Some(path) = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -136,6 +146,24 @@ impl State {
         }
         if ctx.memory(|m| m.focused().is_some()) {
             return;
+        }
+
+        if pressed(Modifiers::COMMAND, Key::T) {
+            self.show_templates();
+        }
+        // egui also matches unrequested Shift, so redo must get first refusal.
+        if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+            || pressed(Modifiers::COMMAND, Key::Y)
+        {
+            self.redo();
+        } else if pressed(Modifiers::COMMAND, Key::Z) {
+            self.undo();
+        }
+        if self.templates_open
+            && (pressed(Modifiers::NONE, Key::Delete) || pressed(Modifiers::NONE, Key::Backspace))
+        {
+            self.remove_piece();
+            self.settle();
         }
 
         if pressed(Modifiers::NONE, Key::ArrowLeft) || pressed(Modifiers::NONE, Key::PageUp) {
@@ -200,7 +228,10 @@ fn app_bar(state: &mut State, ui: &mut Ui) {
                     }
                 });
                 title(t!("menu.settings")).ui(ui, |ui| {
-                    // ponytail: Modelli arrives with the template editor in phase 4.
+                    if ui.add(entry(t!("menu.templates"), Key::T)).clicked() {
+                        ui.close();
+                        state.show_templates();
+                    }
                     ui.menu_button(t!("theme.title"), |ui| {
                         ui.set_min_width(160.0);
                         for (mode, label) in [
@@ -220,6 +251,9 @@ fn app_bar(state: &mut State, ui: &mut Ui) {
                     });
                 });
                 if theme::plain(ui, RichText::new(t!("menu.about")).size(14.0)).clicked() {
+                    state.settle();
+                    state.templates_open = false;
+                    state.selected = None;
                     state.about_open = true;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

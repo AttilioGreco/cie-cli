@@ -21,6 +21,9 @@ menu:
   settings:
     it: Impostazioni
     en: Settings
+  templates:
+    it: Modelli
+    en: Templates
   about:
     it: Informazioni
     en: About
@@ -172,6 +175,9 @@ stamp:
     en: "The text is a mock-up: name and tax code are read off the card at signing time."
 
 signature:
+  formats:
+    it: PNG, JPEG
+    en: PNG, JPEG
   choose:
     it: Scegli un'immagine…
     en: Choose an image…
