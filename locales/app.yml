@@ -119,9 +119,15 @@ stamp:
   reason:
     it: Motivo
     en: Reason
-  every_page:
-    it: Ripeti su ogni pagina
-    en: Repeat on every page
+  add:
+    it: Aggiungi riquadro
+    en: Add box
+  remove:
+    it: Rimuovi riquadro
+    en: Remove box
+  box_count:
+    it: "%{count} riquadri, una sola firma"
+    en: "%{count} boxes, one signature"
   certify_section:
     it: Certificazione
     en: Certification
