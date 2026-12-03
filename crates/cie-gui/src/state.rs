@@ -17,7 +17,7 @@ use rust_i18n::t;
 use cie_lib::Presence;
 
 use crate::job::{self, Kind, Request};
-use crate::preview::{Document, to_pdf_rect};
+use crate::preview::{Document, move_stamp, to_pdf_rect};
 use crate::settings::{self, Settings};
 use iced::widget::image;
 use crate::theme::Mode;
@@ -83,7 +83,9 @@ pub enum Message {
     /// The box was dragged or resized: fractions of the page, already
     /// normalised by `preview`.
     StampChanged([f32; 4]),
-    EveryPage(bool),
+    AddStamp,
+    PickStamp(usize),
+    RemoveStamp,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -185,6 +187,9 @@ impl Message {
                 | Message::ZoomOut
                 | Message::ZoomReset
                 | Message::StampChanged(_)
+                | Message::AddStamp
+                | Message::PickStamp(_)
+                | Message::RemoveStamp
                 | Message::StampReset
         )
     }
@@ -356,7 +361,7 @@ pub struct State {
     /// Fractions of the page image (`0..1`, y downwards). It only becomes a
     /// `/Rect` at signing time, when the page geometry is known.
     pub stamp: [f32; 4],
-    pub every_page: bool,
+    pub placed: Vec<(usize, [f32; 4])>,
     pub reason: String,
     pub certify: Option<u8>,
     /// `1.0` fits the page to the window; above that the desk scrolls.
@@ -428,7 +433,7 @@ impl Default for State {
             kind: Kind::Pades,
             page: 0,
             stamp: DEFAULT_STAMP,
-            every_page: false,
+            placed: Vec::new(),
             reason: String::new(),
             certify: None,
             zoom: 1.0,
@@ -609,15 +614,32 @@ impl State {
                     self.update(if up { Message::PageBack } else { Message::PageForward });
                 }
             }
-            Message::StampReset => self.propose_stamp(),
+            Message::StampReset => {
+                self.placed.clear();
+                self.propose_stamp();
+            }
             // Dragging the box over the page is the other way of saying how
             // big it is, so what it comes out measuring goes back to the
             // template. Written down when the button comes up, not here.
-            Message::StampChanged(stamp) => {
-                self.stamp = stamp;
-                if let Some(size) = self.stamp_size_pt() {
-                    self.settings.active_mut().set_size_pt(size);
-                    self.show_box_size();
+            Message::StampChanged(stamp) => self.set_stamp(self.page, stamp),
+            Message::AddStamp => {
+                if self.document.is_some() {
+                    self.placed.push((self.page, self.stamp));
+                    let [_, top, _, bottom] = self.stamp;
+                    let offset = bottom - top + 0.02;
+                    let dy = if top >= offset { -offset } else { offset };
+                    self.stamp = move_stamp(self.stamp, 0.0, dy);
+                }
+            }
+            Message::PickStamp(index) => {
+                if let Some(placed) = self.placed.get_mut(index) {
+                    let (page, stamp) = std::mem::replace(placed, (self.page, self.stamp));
+                    self.set_stamp(page, stamp);
+                }
+            }
+            Message::RemoveStamp => {
+                if let Some((page, stamp)) = self.placed.pop() {
+                    self.set_stamp(page, stamp);
                 }
             }
             Message::ZoomIn | Message::ZoomOut | Message::ZoomReset => {
@@ -629,7 +651,6 @@ impl State {
                 self.rasterise();
             }
             Message::ReasonChanged(r) => self.reason = r,
-            Message::EveryPage(every_page) => self.every_page = every_page,
             Message::Certify(level) => self.certify = level,
 
             Message::TemplateChosen(index) => {
@@ -849,6 +870,7 @@ impl State {
         // and a real size is only a fraction of a page once there is a page:
         // `propose_stamp`, at the end, once this one has been read.
         self.stamp = DEFAULT_STAMP;
+        self.placed.clear();
         self.zoom = 1.0;
         self.output_chosen = false;
         self.phase = Phase::Idle;
@@ -959,14 +981,11 @@ impl State {
             Some(doc) if self.kind == Kind::Pades => PadesOptions {
                 page: self.page as u32,
                 rect: to_pdf_rect(self.stamp, &doc.geometry(self.page)),
-                also_on: if self.every_page {
-                    (0..doc.page_count())
-                        .filter(|&p| p != self.page)
-                        .map(|p| (p as u32, to_pdf_rect(self.stamp, &doc.geometry(p))))
-                        .collect()
-                } else {
-                    Vec::new()
-                },
+                also_on: self
+                    .placed
+                    .iter()
+                    .map(|&(page, rect)| (page as u32, to_pdf_rect(rect, &doc.geometry(page))))
+                    .collect(),
                 reason: (!self.reason.trim().is_empty()).then(|| self.reason.trim().to_string()),
                 certify: self.certify,
                 // The box the user composed, and the picture in it: the two
@@ -1007,6 +1026,19 @@ impl State {
 
         let (width, height) = ((x1 - x0) * page_w, (y1 - y0) * page_h);
         (width > 0.0 && height > 0.0).then_some((width, height))
+    }
+
+    fn set_stamp(&mut self, page: usize, stamp: [f32; 4]) {
+        let page_changed = page != self.page;
+        self.page = page;
+        self.stamp = stamp;
+        if let Some(size) = self.stamp_size_pt() {
+            self.settings.active_mut().set_size_pt(size);
+            self.show_box_size();
+        }
+        if page_changed {
+            self.rasterise();
+        }
     }
 
     /// Puts the template's box back in its two fields.
@@ -1400,7 +1432,55 @@ mod tests {
     }
 
     #[test]
-    fn repeating_the_stamp_uses_each_pages_geometry() {
+    fn adding_a_stamp_keeps_the_old_box_and_moves_the_active_box() {
+        let (mut state, _dir) = with_a_pdf();
+        let stamp = [0.25, 0.5, 0.75, 0.75];
+        state.update(Message::StampChanged(stamp));
+        let original_rect = state.pades_options().rect;
+
+        state.update(Message::AddStamp);
+
+        assert_eq!(state.placed, vec![(0, stamp)]);
+        assert_eq!(state.pades_options().also_on, vec![(0, original_rect)]);
+        assert!(state.stamp[3] < stamp[1]);
+        assert_eq!(state.stamp[3] - state.stamp[1], stamp[3] - stamp[1]);
+    }
+
+    #[test]
+    fn picking_and_removing_a_stamp_restore_the_saved_boxes() {
+        let (mut state, _dir) = with_a_pdf();
+        let first = [0.25, 0.0, 0.75, 0.25];
+        state.update(Message::StampChanged(first));
+        state.update(Message::AddStamp);
+        let second = state.stamp;
+        assert!(second[1] > first[3]);
+
+        state.update(Message::PickStamp(0));
+        assert_eq!(state.stamp, first);
+        assert_eq!(state.placed, vec![(0, second)]);
+
+        state.update(Message::RemoveStamp);
+        assert_eq!(state.stamp, second);
+        assert!(state.placed.is_empty());
+    }
+
+    #[test]
+    fn opening_a_document_or_resetting_clears_placed_stamps() {
+        let (mut state, dir) = with_a_pdf();
+        state.update(Message::AddStamp);
+        state.update(Message::StampReset);
+        assert!(state.placed.is_empty());
+
+        state.update(Message::AddStamp);
+        let path = dir.path().join("another.pdf");
+        std::fs::write(&path, MINIMAL_PDF).unwrap();
+        state.update(Message::DocumentChosen(Some(path)));
+        assert!(state.document.is_some());
+        assert!(state.placed.is_empty());
+    }
+
+    #[test]
+    fn placed_stamps_use_the_geometry_of_their_own_pages() {
         let mut doc = lopdf::Document::load_mem(MINIMAL_PDF).unwrap();
         let first = doc.get_pages()[&1];
         let mut page = doc.get_dictionary(first).unwrap().clone();
@@ -1416,17 +1496,29 @@ mod tests {
         doc.save_to(&mut pdf).unwrap();
 
         let (mut state, _dir) = with_pdf_bytes(&pdf);
+        let stamp = [0.25, 0.25, 0.75, 0.5];
+        state.update(Message::StampChanged(stamp));
+        let first_rect = state.pades_options().rect;
+        state.update(Message::AddStamp);
         state.update(Message::PageForward);
-        state.update(Message::StampChanged([0.25, 0.25, 0.75, 0.5]));
-        assert!(state.pades_options().also_on.is_empty());
+        state.update(Message::PageForward);
+        state.update(Message::StampChanged(stamp));
+        state.update(Message::AddStamp);
+        state.update(Message::PageBack);
 
-        state.update(Message::EveryPage(true));
         let options = state.pades_options();
         assert_eq!(options.page, 1);
         assert_eq!(
             options.also_on,
-            vec![(0, options.rect), (2, [60.0, 120.0, 110.0, 320.0])]
+            vec![(0, first_rect), (2, [60.0, 120.0, 110.0, 320.0])]
         );
+
+        state.update(Message::PickStamp(0));
+        assert_eq!(state.page, 0);
+        assert_eq!(state.stamp, stamp);
+        state.update(Message::RemoveStamp);
+        assert_eq!(state.page, 2);
+        assert_eq!(state.stamp, stamp);
     }
 
     /// Anything that is not a PDF drops PAdES, and the preview with it.

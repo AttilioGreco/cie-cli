@@ -1,7 +1,7 @@
 //! The column of cards: what is being signed, how, and where the box goes.
 
 use iced::widget::{
-    button, checkbox, column, container, pick_list, radio, row, scrollable, space, text,
+    button, column, container, pick_list, radio, row, scrollable, space, text,
     text_input, tooltip, MouseArea,
 };
 use iced::{Alignment, Border, Color, Element, Fill, Length};
@@ -227,15 +227,24 @@ fn stamp(state: &State) -> Element<'_, Message> {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
+        )
+        .push(
+            button(text(t!("stamp.add")).size(13))
+                .style(theme::quiet)
+                .on_press(Message::AddStamp),
         );
-    if state.page_count() > 1 {
-        body = body.push(
-            checkbox(state.every_page)
-                .label(t!("stamp.every_page").into_owned())
-                .on_toggle(Message::EveryPage)
-                .size(14)
-                .text_size(13),
-        );
+    if !state.placed.is_empty() {
+        body = body
+            .push(
+                button(text(t!("stamp.remove")).size(13))
+                    .style(theme::quiet)
+                    .on_press(Message::RemoveStamp),
+            )
+            .push(
+                text(t!("stamp.box_count", count = state.placed.len() + 1))
+                    .size(11)
+                    .style(iced::widget::text::secondary),
+            );
     }
     body = body
         .push(

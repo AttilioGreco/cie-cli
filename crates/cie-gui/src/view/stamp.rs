@@ -7,34 +7,39 @@
 use iced::keyboard;
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::{Element, Fill, Point, Rectangle, Renderer, Size, Theme};
+use iced::{Color, Element, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use cie_firma::Drawn;
 
 use crate::preview::{Document, Grab, move_stamp, resize_stamp};
 use crate::snap::{self, Anchors, Drag};
-use crate::state::Message;
+use crate::state::{Message, State};
 use crate::view::board::{self, Art};
 
 /// The program owns everything it needs, so the widget borrows nothing from
 /// the document - it only had to measure it.
 pub fn canvas(
     document: &Document,
-    page: usize,
-    stamp: [f32; 4],
+    state: &State,
     pieces: Vec<Drawn>,
     art: Option<Art>,
     paper: board::Paper,
-    snapping: bool,
 ) -> Element<'static, Message> {
+    let page = state.page;
     canvas::Canvas::new(Stamp {
         ratio: document.aspect_ratio(page),
         page_size_pt: document.display_size(page),
-        stamp,
+        stamp: state.stamp,
+        placed: state
+            .placed
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &(on_page, rect))| (on_page == page).then_some((index, rect)))
+            .collect(),
         pieces,
         art,
         paper,
-        snapping,
+        snapping: state.settings.snapping,
     })
     .width(Fill)
     .height(Fill)
@@ -48,6 +53,7 @@ struct Stamp {
     /// distance rather than a fraction of whatever sheet this is.
     page_size_pt: (f32, f32),
     stamp: [f32; 4],
+    placed: Vec<(usize, [f32; 4])>,
     /// The active template, already resolved: the words that will be printed,
     /// not the names of the pieces that produce them.
     pieces: Vec<Drawn>,
@@ -103,8 +109,7 @@ impl Stamp {
         }
     }
 
-    fn box_rect(&self, page: Rectangle) -> Rectangle {
-        let [x0, y0, x1, y1] = self.stamp;
+    fn box_rect(page: Rectangle, [x0, y0, x1, y1]: [f32; 4]) -> Rectangle {
         Rectangle {
             x: page.x + x0 * page.width,
             y: page.y + y0 * page.height,
@@ -117,11 +122,34 @@ impl Stamp {
     /// top of it, so they have to be grabbed before it too - but never so much
     /// of it that there is no body left to drag. See [`board::on_corner`].
     fn under(&self, page: Rectangle, p: Point) -> Option<Grab> {
-        let boxed = self.box_rect(page);
+        let boxed = Self::box_rect(page, self.stamp);
 
         board::on_corner(boxed, p)
             .map(Grab::Corner)
             .or_else(|| boxed.contains(p).then_some(Grab::Body))
+    }
+
+    fn placed_at(&self, page: Rectangle, p: Point) -> Option<usize> {
+        self.placed
+            .iter()
+            .rev()
+            .find_map(|&(index, rect)| Self::box_rect(page, rect).contains(p).then_some(index))
+    }
+
+    /// The same painting the editor does, from the same pieces: what was
+    /// composed there is what shows up here, and what shows up here is what
+    /// goes in the document. The paper comes first, exactly as the template
+    /// asks: a transparent stamp has to look transparent here.
+    fn paint(&self, frame: &mut Frame, boxed: Rectangle, stamp: [f32; 4], opacity: f32) {
+        board::paper(frame, boxed, self.paper);
+        board::paint(
+            frame,
+            boxed,
+            &self.pieces,
+            self.art.as_ref(),
+            (stamp[2] - stamp[0]) * self.page_size_pt.0,
+            opacity,
+        );
     }
 }
 
@@ -143,9 +171,15 @@ impl canvas::Program<Message> for Stamp {
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let p = local(cursor.position_over(bounds)?);
                 state.grab = self.under(page, p);
+                if state.grab.is_none() {
+                    state.let_go();
+                    return self.placed_at(page, p).map(|index| {
+                        canvas::Action::publish(Message::PickStamp(index)).and_capture()
+                    });
+                }
                 state.last = Some(p);
                 state.travel = (state.grab == Some(Grab::Body)).then(|| Drag::from(self.stamp));
-                state.grab.is_some().then(canvas::Action::capture)
+                Some(canvas::Action::capture())
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let grab = state.grab?;
@@ -228,22 +262,25 @@ impl canvas::Program<Message> for Stamp {
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let page = self.page_rect(bounds);
-        let boxed = self.box_rect(page);
+        let boxed = Self::box_rect(page, self.stamp);
         let accent = theme.extended_palette().primary.base.color;
 
         // No cache: the box moves with the pointer, and a cache invalidated on
         // every frame costs more than it saves.
         let mut frame = Frame::new(renderer, bounds.size());
 
-        // The paper first, exactly as the template asks for it: a transparent
-        // stamp has to look transparent here, or the one thing this preview is
-        // for - knowing what the page will look like - is the thing it gets
-        // wrong.
-        board::paper(&mut frame, boxed, self.paper);
+        for &(_, stamp) in &self.placed {
+            let rect = Self::box_rect(page, stamp);
+            self.paint(&mut frame, rect, stamp, 0.8);
+            let path = Path::rectangle(rect.position(), rect.size());
+            frame.stroke(
+                &path,
+                Stroke::default().with_color(Color { a: 0.45, ..accent }),
+            );
+        }
 
-        // Then the handle: the dashed-free outline and the grips are ours, not
-        // the document's, and they are drawn whatever the paper is doing.
-        let path = Path::rectangle(Point::new(boxed.x, boxed.y), boxed.size());
+        self.paint(&mut frame, boxed, self.stamp, 1.0);
+        let path = Path::rectangle(boxed.position(), boxed.size());
         frame.stroke(&path, Stroke::default().with_width(1.5).with_color(accent));
 
         let side = board::grip(boxed);
@@ -256,17 +293,6 @@ impl canvas::Program<Message> for Stamp {
                 accent,
             );
         }
-
-        // The same painting the editor does, from the same pieces: what was
-        // composed in the editor is what shows up here, and what shows up here
-        // is what goes in the document.
-        board::paint(
-            &mut frame,
-            boxed,
-            &self.pieces,
-            self.art.as_ref(),
-            (self.stamp[2] - self.stamp[0]) * self.page_size_pt.0,
-        );
 
         // The guides span the page, not the box: what they are saying is where
         // the box has landed on the sheet.
@@ -289,10 +315,12 @@ impl canvas::Program<Message> for Stamp {
         };
         let page = self.page_rect(bounds);
 
-        match self.under(page, Point::new(p.x - bounds.x, p.y - bounds.y)) {
+        let p = Point::new(p.x - bounds.x, p.y - bounds.y);
+        match self.under(page, p) {
             Some(Grab::Corner(0)) | Some(Grab::Corner(3)) => mouse::Interaction::ResizingDiagonallyDown,
             Some(Grab::Corner(_)) => mouse::Interaction::ResizingDiagonallyUp,
             Some(Grab::Body) => mouse::Interaction::Grab,
+            None if self.placed_at(page, p).is_some() => mouse::Interaction::Pointer,
             None => mouse::Interaction::default(),
         }
     }

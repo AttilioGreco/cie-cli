@@ -461,7 +461,14 @@ impl canvas::Program<Message> for Board {
             );
         }
 
-        paint(&mut frame, boxed, &self.pieces, self.picture.as_ref(), self.size_pt.0);
+        paint(
+            &mut frame,
+            boxed,
+            &self.pieces,
+            self.picture.as_ref(),
+            self.size_pt.0,
+            1.0,
+        );
 
         for (index, drawn) in self.pieces.iter().enumerate() {
             let rect = share(boxed, drawn.placed.rect);
@@ -628,6 +635,7 @@ pub fn paint(
     pieces: &[Drawn],
     picture: Option<&Art>,
     box_width_pt: f32,
+    opacity: f32,
 ) {
     let px_per_pt = boxed.width / box_width_pt.max(1.0);
 
@@ -636,10 +644,10 @@ pub fn paint(
         match &drawn.ink {
             Ink::Picture => {
                 if let Some(art) = picture {
-                    draw_picture(frame, art, &drawn.placed, area);
+                    draw_picture(frame, art, &drawn.placed, area, opacity);
                 }
             }
-            Ink::Line(text) => draw_line(frame, drawn, text, area, px_per_pt),
+            Ink::Line(text) => draw_line(frame, drawn, text, area, px_per_pt, opacity),
             // A piece with nothing to say today keeps its rectangle and paints
             // nothing in it. The editor still outlines it, which is the only
             // way to find it and give it something to say.
@@ -652,7 +660,13 @@ pub fn paint(
 ///
 /// Both the fit and the placing come from `cie_firma`, so there is no second
 /// answer here to where a picture goes.
-fn draw_picture(frame: &mut Frame, art: &Art, placed: &cie_firma::Placed, area: Rectangle) {
+fn draw_picture(
+    frame: &mut Frame,
+    art: &Art,
+    placed: &cie_firma::Placed,
+    area: Rectangle,
+    opacity: f32,
+) {
     let (width, height) = cie_firma::fit(art.ratio, (area.width, area.height));
     let (slack_x, slack_y) = (area.width - width, area.height - height);
 
@@ -672,7 +686,7 @@ fn draw_picture(frame: &mut Frame, art: &Art, placed: &cie_firma::Placed, area: 
             width,
             height,
         },
-        &art.handle,
+        iced::advanced::image::Image::new(&art.handle).opacity(opacity),
     );
 }
 
@@ -684,7 +698,14 @@ fn draw_picture(frame: &mut Frame, art: &Art, placed: &cie_firma::Placed, area: 
 /// centred line lands where it will really land. And it is clipped to its own
 /// rectangle, because the renderer clips too: a preview that shows a tidy box
 /// over a PDF that spills is worse than one that shows the spill.
-fn draw_line(frame: &mut Frame, drawn: &Drawn, text: &str, area: Rectangle, px_per_pt: f32) {
+fn draw_line(
+    frame: &mut Frame,
+    drawn: &Drawn,
+    text: &str,
+    area: Rectangle,
+    px_per_pt: f32,
+    opacity: f32,
+) {
     let size = drawn.placed.size * px_per_pt;
     if size < 4.0 {
         return;
@@ -697,7 +718,10 @@ fn draw_line(frame: &mut Frame, drawn: &Drawn, text: &str, area: Rectangle, px_p
         frame.fill_text(Text {
             content: text.to_string(),
             position: Point::new(x, area.y),
-            color: Color::BLACK,
+            color: Color {
+                a: opacity,
+                ..Color::BLACK
+            },
             size: Pixels(size),
             font: if drawn.placed.bold {
                 theme::UI_STRONG

@@ -199,7 +199,6 @@ fn page(state: &State) -> Element<'_, Message> {
     let doc = state.document.as_ref().expect("checked by the caller");
     let handle = state.page_image.clone();
     let (ratio, zoom) = (doc.aspect_ratio(state.page), state.zoom);
-    let (page, stamp) = (state.page, state.stamp);
 
     // Resolved here, where the card and the settings are both in reach. The
     // canvas gets words, not the means of working them out.
@@ -239,17 +238,7 @@ fn page(state: &State) -> Element<'_, Message> {
                     .content_fit(ContentFit::Fill),
             );
         }
-        if let Some(d) = state.document.as_ref() {
-            layers = layers.push(stamp::canvas(
-                d,
-                page,
-                stamp,
-                pieces.clone(),
-                art.clone(),
-                paper,
-                state.settings.snapping,
-            ));
-        }
+        layers = layers.push(stamp::canvas(doc, state, pieces.clone(), art.clone(), paper));
 
         scrollable(container(layers.width(w).height(h)).center_x(Fill))
             .direction(scrollable::Direction::Both {
