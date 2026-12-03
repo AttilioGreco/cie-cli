@@ -46,12 +46,19 @@ colleghi. Aspetta che finisca prima di aprire Firma CIE.
    Apple (M1, M2, M3...), quello con `x86_64` se è un Mac Intel.
 2. Aprilo e trascina **Firma CIE** nella cartella Applicazioni.
 
-:::caution[La prima apertura va fatta col tasto destro]
-macOS non apre le applicazioni scaricate da fuori dall'App Store: dice che
-proviene da **"uno sviluppatore non identificato"**.
+:::caution[La prima apertura va sbloccata a mano]
+L'app non è firmata con un certificato Apple, quindi alla prima apertura macOS
+la blocca dicendo che proviene da **"uno sviluppatore non identificato"**.
 
-Fai clic destro sull'icona di Firma CIE, scegli **Apri**, e conferma **Apri**
-anche nella finestra che compare. Solo la prima volta.
+Chiudi l'avviso, apri **Impostazioni di Sistema → Privacy e sicurezza**, scorri
+in fondo e clicca **"Apri comunque"** accanto a Firma CIE. Solo la prima volta.
+Su macOS 14 e precedenti basta anche il clic destro sull'icona → **Apri**.
+
+Da terminale si fa lo stesso con:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Firma CIE.app"
+```
 :::
 
 ## Linux

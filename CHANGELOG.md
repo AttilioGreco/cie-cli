@@ -12,6 +12,9 @@ versionamento e' [SemVer](https://semver.org/lang/it/).
 - La GUI e' riscritta su egui al posto di iced: stessa finestra, stesse
   impostazioni (il file esistente si legge cosi' com'e'), stesso binario
   `cie-gui`.
+- Su macOS l'app e' firmata ad-hoc: non dice piu' di essere "danneggiata".
+  Alla prima apertura resta da sbloccarla da *Privacy e sicurezza*, perche'
+  non e' firmata con un certificato Apple.
 - Con `RUST_LOG=cie_gui=debug` la GUI dice perche' non vede il lettore o non
   legge la carta, invece di tacerlo.
 

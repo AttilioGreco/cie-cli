@@ -35,10 +35,11 @@ jobs:
         include:
           - os: ubuntu-22.04
             formats: deb,appimage
+          # Solo il .app: il .dmg lo fa il passo dopo, a firma messa.
           - os: macos-14
-            formats: app,dmg
+            formats: app
           - os: macos-13
-            formats: app,dmg
+            formats: app
           - os: windows-latest
             formats: nsis,wix
     runs-on: ${{ matrix.os }}
@@ -72,6 +73,34 @@ jobs:
         env:
           NO_STRIP: "1"
         run: cargo packager --release -p cie-gui --formats ${{ matrix.formats }} --verbose
+
+      # Firma ad-hoc, senza certificato Apple: non toglie l'avviso dello
+      # sviluppatore non identificato, ma senza firma macOS dice che l'app
+      # "e' danneggiata" e non offre nessun modo di aprirla. I binari in
+      # Contents/MacOS vanno firmati uno per uno prima del bundle che li sigilla.
+      - name: Firma ad-hoc e dmg (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apps=(target/release/*.app)
+          [ ${#apps[@]} -eq 1 ] || { echo "atteso un solo .app, trovati: ${apps[*]}" >&2; exit 1; }
+          app=${apps[0]}
+          for bin in "$app"/Contents/MacOS/*; do
+            codesign --force --sign - "$bin"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "cie-gui") | .version')
+          arch=$(uname -m | sed 's/arm64/aarch64/')
+          staging=$(mktemp -d)
+          cp -R "$app" "$staging/"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname "Firma CIE" -srcfolder "$staging" -ov -format UDZO \
+            "target/release/Firma CIE_${version}_${arch}.dmg"
 
       - name: Upload dei bundle sulla release
         env:

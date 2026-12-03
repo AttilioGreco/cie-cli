@@ -123,8 +123,8 @@ un'immagine) e per quelli esiste solo il `.p7m`. Vai avanti tranquillamente.
 ## Il programma non parte
 
 **Windows** mostra "Windows ha protetto il PC": clicca *Ulteriori informazioni*
-→ *Esegui comunque*. **macOS** dice "sviluppatore non identificato": clic
-destro sull'icona → *Apri*. Sono spiegati in
+→ *Esegui comunque*. **macOS** dice "sviluppatore non identificato":
+*Impostazioni di Sistema* → *Privacy e sicurezza* → *Apri comunque*. Sono spiegati in
 [Installare](/guida/installazione/).
 
 ## Il documento firmato viene segnalato dal validatore
