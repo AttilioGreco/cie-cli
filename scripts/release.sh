@@ -102,7 +102,16 @@ else
     error "Failed to update CHANGELOG.md"
 fi
 
-# 3. Tests, with the bumped manifest in place
+# 3. Clippy and tests, with the bumped manifest in place. Clippy runs even with
+# --skip-tests: it is quick, and CI rejects the same warnings.
+info "Running clippy..."
+if cargo clippy --workspace --all-targets --quiet -- -D warnings; then
+    success "Clippy is clean"
+else
+    revert_files
+    error "Clippy failed. Fix the warnings before releasing."
+fi
+
 if [ "$SKIP_TESTS" = false ]; then
     info "Running tests..."
     if cargo test --workspace --quiet; then
