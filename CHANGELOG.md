@@ -7,6 +7,8 @@ versionamento e' [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
 
 - `cie-gui` prende i colori da `theme.json` accanto alle impostazioni o, se non
