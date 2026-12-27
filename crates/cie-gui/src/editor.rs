@@ -545,21 +545,27 @@ fn canvas(state: &mut State, ui: &mut Ui, height: f32) {
             4.0,
         ));
     }
+    // The sheet is under these only when the template paints it.
+    let accent = if template.background {
+        palette.on_paper
+    } else {
+        palette.primary
+    };
     for (index, piece) in pieces.iter().enumerate() {
         let rect = share(boxed, piece.placed.rect);
         let selected = state.selected == Some(index);
         let stroke = if selected {
-            Stroke::new(1.5, palette.primary)
+            Stroke::new(1.5, accent)
         } else {
-            Stroke::new(1.0, palette.primary.gamma_multiply(0.25))
+            Stroke::new(1.0, accent.gamma_multiply(0.25))
         };
         painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Middle);
         if selected {
-            paint_grips(&painter, rect, grip(rect), palette.primary);
+            paint_grips(&painter, rect, grip(rect), accent);
         }
     }
     paint_grips(&painter, boxed, GRIP, edge);
-    paint_guides(&painter, boxed, &guides, palette.primary);
+    paint_guides(&painter, boxed, &guides, accent);
 }
 
 fn target_at(boxed: Rect, rects: &[[f32; 4]], selected: Option<usize>, p: Pos2) -> Option<Target> {

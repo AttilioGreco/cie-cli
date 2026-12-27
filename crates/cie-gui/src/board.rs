@@ -242,7 +242,7 @@ fn stamp(state: &mut State, ui: &mut Ui, page: Rect) {
 
 fn paint_stamps(state: &State, ui: &Ui, page: Rect, page_width_pt: f32) {
     let painter = ui.painter();
-    let accent = theme::palette(ui).primary;
+    let accent = theme::palette(ui).on_paper;
 
     let facts = cie_firma::Facts::preview(
         state.known_holder().as_ref(),

@@ -7,6 +7,14 @@ versionamento e' [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
 
+### Added
+
+- `cie-gui` prende i colori da `theme.json` accanto alle impostazioni o, se non
+  c'e', da `~/.config/desktop-theme.json`, comune ad altre applicazioni (il
+  percorso vale su Linux; altrove il file sta nella cartella delle impostazioni
+  utente). Con il tema di sistema vale anche il suo `mode`. Senza file tutto
+  resta come prima.
+
 ## [0.2.0] - 2026-12-04
 
 ### Changed

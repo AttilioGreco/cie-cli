@@ -10,6 +10,7 @@ use eframe::egui::{
     Response, RichText, Sense, Stroke, TextStyle, Ui, Visuals, style::Widgets, vec2,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 /// Which look the window wears. Same names the iced version wrote, so settings
 /// files from before the move to egui still load.
@@ -23,17 +24,25 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// A desktop that will not say is treated as light: the document in the
-    /// middle of the window is white paper either way.
+    /// System follows the theme file first, then the desktop. A desktop that
+    /// will not say is treated as light: the document in the middle of the
+    /// window is white paper either way.
     pub fn dark(self) -> bool {
+        self.resolve(PALETTES.2, || {
+            matches!(dark_light::detect(), Ok(dark_light::Mode::Dark))
+        })
+    }
+
+    fn resolve(self, file: Option<bool>, desktop: impl FnOnce() -> bool) -> bool {
         match self {
             Mode::Light => false,
             Mode::Dark => true,
-            Mode::System => matches!(dark_light::detect(), Ok(dark_light::Mode::Dark)),
+            Mode::System => file.unwrap_or_else(desktop),
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub desk: Color32,
     pub surface: Color32,
@@ -44,13 +53,17 @@ pub struct Palette {
     pub primary: Color32,
     /// The primary under the pointer.
     pub strong: Color32,
+    /// Outlines, grips and guides drawn over the white sheet.
+    pub on_paper: Color32,
+    /// Text and icons over the primary.
+    pub on_primary: Color32,
     /// What a closed pick list is filled with.
     pub pick: Color32,
     pub success: Color32,
     pub danger: Color32,
 }
 
-pub const LIGHT: Palette = Palette {
+const LIGHT: Palette = Palette {
     desk: Color32::from_rgb(0xF2, 0xF7, 0xFC),
     surface: Color32::WHITE,
     border: Color32::from_rgb(0xC5, 0xD2, 0xDE),
@@ -58,12 +71,14 @@ pub const LIGHT: Palette = Palette {
     weak: Color32::from_rgb(0x7E, 0x96, 0xAE),
     primary: Color32::from_rgb(0x00, 0x66, 0xCC),
     strong: Color32::from_rgb(0x00, 0x52, 0xA3),
+    on_paper: Color32::from_rgb(0x00, 0x66, 0xCC),
+    on_primary: Color32::WHITE,
     pick: Color32::from_rgb(0xC7, 0xD8, 0xE8),
     success: Color32::from_rgb(0x00, 0x87, 0x58),
     danger: Color32::from_rgb(0xD9, 0x36, 0x4F),
 };
 
-pub const DARK: Palette = Palette {
+const DARK: Palette = Palette {
     desk: Color32::from_rgb(0x16, 0x22, 0x2E),
     surface: Color32::from_rgb(0x22, 0x38, 0x4E),
     border: Color32::from_rgb(0x35, 0x50, 0x6B),
@@ -71,10 +86,90 @@ pub const DARK: Palette = Palette {
     weak: Color32::from_rgb(0x78, 0x88, 0x9E),
     primary: Color32::from_rgb(0x4F, 0xA3, 0xFF),
     strong: Color32::from_rgb(0x7A, 0xBA, 0xFF),
+    on_paper: Color32::from_rgb(0x4F, 0xA3, 0xFF),
+    on_primary: Color32::WHITE,
     pick: Color32::from_rgb(0x16, 0x22, 0x2E),
     success: Color32::from_rgb(0x00, 0xCC, 0x85),
     danger: Color32::from_rgb(0xFF, 0x5E, 0x73),
 };
+
+/// The light and the dark palette, and whether the file asks for dark, after
+/// the theme file: `theme.json` next to the settings, or else
+/// `desktop-theme.json`, which several apps share. Read once, at start.
+static PALETTES: LazyLock<(Palette, Palette, Option<bool>)> = LazyLock::new(|| {
+    // Tests check the design's own colours, whatever the desktop uses.
+    let file = if cfg!(test) { None } else { theme_file() };
+    let (light, dark) = themed(file.as_deref());
+    (light, dark, file_dark(file.as_deref()))
+});
+
+fn theme_file() -> Option<String> {
+    let settings = crate::settings::path()?;
+    let own = settings.with_file_name("theme.json");
+    let shared = settings.parent()?.with_file_name("desktop-theme.json");
+    [own, shared].iter().find_map(|p| std::fs::read_to_string(p).ok())
+}
+
+/// `None` when there is no file, or it does not name a mode.
+fn file_dark(json: Option<&str>) -> Option<bool> {
+    let file: serde_json::Value = serde_json::from_str(json?).ok()?;
+    match file["mode"].as_str()? {
+        "dark" => Some(true),
+        "light" => Some(false),
+        _ => None,
+    }
+}
+
+/// The file describes one mode and leaves the other as designed. A colour that
+/// is missing or wrong keeps the built-in one.
+fn themed(json: Option<&str>) -> (Palette, Palette) {
+    let (mut light, mut dark) = (LIGHT, DARK);
+    let Some(json) = json else {
+        return (light, dark);
+    };
+    let file: serde_json::Value = match serde_json::from_str(json) {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!("theme file: {error}");
+            return (light, dark);
+        }
+    };
+    let p = if file["mode"] == "light" { &mut light } else { &mut dark };
+    let color = |key: &str| Color32::from_hex(file["colors"][key].as_str()?).ok();
+    for (key, slot) in [
+        ("background", &mut p.desk),
+        ("surface", &mut p.surface),
+        ("border", &mut p.border),
+        ("text", &mut p.text),
+        ("muted", &mut p.weak),
+        ("elevated", &mut p.pick),
+        ("success", &mut p.success),
+        ("error", &mut p.danger),
+    ] {
+        *slot = color(key).unwrap_or(*slot);
+    }
+    if let Some(accent) = color("accent") {
+        p.primary = accent;
+        // Under the pointer: a step towards the text, whichever the mode.
+        p.strong = accent.lerp_to_gamma(p.text, 0.3);
+        let [r, g, b, _] = accent.to_array().map(u32::from);
+        let bright = 299 * r + 587 * g + 114 * b >= 150_000;
+        p.on_primary = color("on_accent").unwrap_or(if bright { Color32::BLACK } else { Color32::WHITE });
+        // A pale accent would vanish on the sheet, which stays white.
+        p.on_paper = if contrast_with_white(accent) >= 2.5 {
+            accent
+        } else {
+            LIGHT.primary
+        };
+    }
+    (light, dark)
+}
+
+/// WCAG contrast ratio, from 1 (white) to 21 (black).
+fn contrast_with_white(color: Color32) -> f32 {
+    let c = egui::Rgba::from(color);
+    1.05 / (0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05)
+}
 
 /// Bootstrap Italia is square: 4 px, not the 8-12 px of a rounded design.
 pub const RADIUS: u8 = 4;
@@ -102,9 +197,9 @@ pub mod icon {
 
 pub fn palette(ui: &Ui) -> &'static Palette {
     if ui.visuals().dark_mode {
-        &DARK
+        &PALETTES.1
     } else {
-        &LIGHT
+        &PALETTES.0
     }
 }
 
@@ -153,7 +248,7 @@ pub fn install(ctx: &egui::Context, mode: Mode) {
         .insert(FontFamily::Name(LUCIDE.into()), vec![LUCIDE.into()]);
     ctx.set_fonts(fonts);
 
-    for (theme, p) in [(egui::Theme::Light, &LIGHT), (egui::Theme::Dark, &DARK)] {
+    for (theme, p) in [(egui::Theme::Light, &PALETTES.0), (egui::Theme::Dark, &PALETTES.1)] {
         ctx.set_visuals_of(theme, visuals(theme, p));
         ctx.style_mut_of(theme, |style| {
             style.text_styles = [
@@ -277,7 +372,7 @@ pub fn primary(ui: &mut Ui, text: RichText, enabled: bool) -> Response {
                 paint(w, |v, hot| {
                     v.weak_bg_fill = if hot { p.strong } else { p.primary };
                     v.bg_stroke = Stroke::NONE;
-                    v.fg_stroke.color = Color32::WHITE;
+                    v.fg_stroke.color = p.on_primary;
                 })
             },
             egui::Button::new(text),
@@ -356,7 +451,7 @@ pub fn tool(ui: &mut Ui, glyph: char, chosen: bool) -> Response {
         |w, p| {
             paint(w, |v, hot| {
                 (v.weak_bg_fill, v.fg_stroke.color) = match (chosen, hot) {
-                    (true, _) => (p.primary, Color32::WHITE),
+                    (true, _) => (p.primary, p.on_primary),
                     (false, true) => (p.primary.gamma_multiply(0.1), p.text),
                     (false, false) => (Color32::TRANSPARENT, p.text),
                 };
@@ -365,4 +460,68 @@ pub fn tool(ui: &mut Ui, glyph: char, chosen: bool) -> Response {
         },
         egui::Button::new(icon(glyph, 14.0)).frame_when_inactive(chosen),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_file_or_a_broken_one_keeps_the_design() {
+        assert_eq!(themed(None), (LIGHT, DARK));
+        assert_eq!(themed(Some("not json")), (LIGHT, DARK));
+    }
+
+    #[test]
+    fn the_file_colours_its_own_mode_one_key_at_a_time() {
+        let (light, dark) = themed(Some(
+            r##"{"mode":"dark","colors":{"accent":"#d8d8de","background":"#18181a","text":3}}"##,
+        ));
+        assert_eq!(light, LIGHT);
+        assert_eq!(dark.desk, Color32::from_rgb(0x18, 0x18, 0x1A));
+        assert_eq!(dark.text, DARK.text);
+        // White on this accent could not be read.
+        assert_eq!(dark.on_primary, Color32::BLACK);
+    }
+
+    #[test]
+    fn system_follows_the_file_before_the_desktop() {
+        let dark = file_dark(Some(r#"{"mode":"dark"}"#));
+        assert!(Mode::System.resolve(dark, || false));
+        let light = file_dark(Some(r#"{"mode":"light"}"#));
+        assert!(!Mode::System.resolve(light, || true));
+    }
+
+    #[test]
+    fn an_explicit_choice_beats_the_file() {
+        assert!(!Mode::Light.resolve(Some(true), || true));
+        assert!(Mode::Dark.resolve(Some(false), || false));
+    }
+
+    #[test]
+    fn without_a_mode_the_desktop_decides() {
+        for json in [
+            None,
+            Some("not json"),
+            Some("{}"),
+            Some(r#"{"mode":"auto"}"#),
+        ] {
+            let file = file_dark(json);
+            assert!(Mode::System.resolve(file, || true));
+            assert!(!Mode::System.resolve(file, || false));
+        }
+    }
+
+    #[test]
+    fn a_pale_accent_is_not_drawn_on_the_sheet() {
+        let on_paper = |accent: &str| {
+            let json = format!(r#"{{"mode":"dark","colors":{{"accent":"{accent}"}}}}"#);
+            themed(Some(&json)).1.on_paper
+        };
+        assert_eq!(on_paper("#d8d8de"), LIGHT.primary);
+        assert_eq!(on_paper("#803060"), Color32::from_rgb(0x80, 0x30, 0x60));
+        let (light, dark) = themed(None);
+        assert_eq!(light.on_paper, light.primary);
+        assert_eq!(dark.on_paper, dark.primary);
+    }
 }
